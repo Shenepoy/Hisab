@@ -261,7 +261,7 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     ref.invalidate(myRoleInGroupProvider(widget.group.id));
   }
 
-  Widget _buildAppBarTitle(BuildContext context) {
+  Widget _buildAppBarTitle(BuildContext context, {required bool centerTitle}) {
     final theme = Theme.of(context);
     final fullName = widget.group.name;
     final groupColor = widget.group.color != null
@@ -276,9 +276,21 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     final letter = fullName.trim().isNotEmpty
         ? fullName.trim().characters.first.toUpperCase()
         : '?';
-    // Fill the start-aligned title slot so the name can use space up to the
-    // actions before ellipsis (LTR start=left, RTL start=right).
+    final nameText = UserText(
+      fullName,
+      key: const Key('group_detail_title'),
+      style: theme.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.bold,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      semanticsLabel: fullName,
+    );
+    // Wide/web: shrink-wrap so the name can sit in the band center.
+    // Narrow: fill the start-aligned slot up to the actions before ellipsis.
     final titleRow = Row(
+      key: const Key('group_detail_title_row'),
+      mainAxisSize: centerTitle ? MainAxisSize.min : MainAxisSize.max,
       children: [
         CircleAvatar(
           radius: 18,
@@ -294,18 +306,10 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
                 ),
         ),
         const SizedBox(width: 10),
-        Expanded(
-          child: UserText(
-            fullName,
-            key: const Key('group_detail_title'),
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            semanticsLabel: fullName,
-          ),
-        ),
+        if (centerTitle)
+          Flexible(child: nameText)
+        else
+          Expanded(child: nameText),
       ],
     );
     return Semantics(
@@ -404,16 +408,19 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
         },
         child: LayoutBuilder(
           builder: (context, layoutConstraints) {
+            // Center only when the content band is active. Phone width plus
+            // several actions leaves no safe symmetric title slot.
+            final centerTitle = LayoutBreakpoints.isTabletOrWider(context);
             if (!routeReady) {
               return Scaffold(
                 appBar: ContentAlignedAppBar(
                   contentAreaWidth: layoutConstraints.maxWidth,
-                  centerTitle: false,
+                  centerTitle: centerTitle,
                   leading: IconButton(
                     icon: const Icon(Icons.arrow_back),
                     onPressed: _navigateBack,
                   ),
-                  title: _buildAppBarTitle(context),
+                  title: _buildAppBarTitle(context, centerTitle: centerTitle),
                 ),
                 body: const SizedBox.shrink(),
               );
@@ -425,12 +432,12 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
               ),
               appBar: ContentAlignedAppBar(
                 contentAreaWidth: layoutConstraints.maxWidth,
-                centerTitle: false,
+                centerTitle: centerTitle,
                 leading: IconButton(
                   icon: const Icon(Icons.arrow_back),
                   onPressed: _navigateBack,
                 ),
-                title: _buildAppBarTitle(context),
+                title: _buildAppBarTitle(context, centerTitle: centerTitle),
                 actions: [
                   IconButton(
                     icon: const Icon(Icons.analytics_outlined),
