@@ -1,29 +1,32 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
+import 'package:safaeh/safaeh.dart';
+
+import '../../../core/auth/auth_providers.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/content_aligned_fab_location.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/layout_breakpoints.dart';
-import '../../../core/layout/responsive_sheet.dart';
+import '../../../core/celebration/membership_celebration_binder.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
+import '../widgets/create_invite_sheet.dart';
+import '../widgets/guest_join_identity_sheet.dart';
 import '../widgets/expense_summary_card.dart';
-import '../widgets/group_section_header.dart';
+import '../../../core/database/database_providers.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/navigation/decorative_route.dart';
+import '../../../core/navigation/invite_auth_helpers.dart';
 import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/error_report_helper.dart';
 import '../../../core/services/settle_up_service.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/utils/expense_totals.dart';
@@ -35,17 +38,24 @@ import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/participant_avatar.dart';
 import '../../../core/widgets/sheet_helpers.dart';
-import '../../../core/widgets/sheet_option_tile.dart';
 import '../../../core/widgets/anchored_dropdown_chip.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../expenses/widgets/expense_date_range_sheet.dart';
 import '../../expenses/widgets/expense_list_tile.dart';
 import '../../expenses/category_icons.dart';
 import '../providers/group_analytics_provider.dart';
 import '../../balance/widgets/balance_list.dart';
+import '../../profile/widgets/personal_budget_card.dart';
+import '../../transaction_scanner/providers/scanner_providers.dart';
+import '../../billing/providers/billing_gate_provider.dart';
+import '../../billing/widgets/billing_plus_card.dart';
+
+import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+import 'package:hisab/core/settings/settings_definitions.dart';
+
 import '../../../domain/domain.dart';
 import '../utils/group_icon_utils.dart';
+import '../utils/people_row_membership.dart';
 
 const double _kTabFabBottomClearance = 96.0;
 
@@ -59,7 +69,17 @@ enum GroupDetailTab { expenses, balance, people }
 int? groupDetailTabIndexFromPath({
   required String path,
   required String groupId,
+  bool readOnlyPreview = false,
+  String? previewToken,
 }) {
+  if (readOnlyPreview) {
+    final token = previewToken ?? '';
+    if (token.isEmpty) return null;
+    if (path == RoutePaths.invitePreviewBalance(token)) return 1;
+    if (path == RoutePaths.invitePreviewPeople(token)) return 2;
+    if (path == RoutePaths.invitePreviewExpenses(token)) return 0;
+    return null;
+  }
   if (path == RoutePaths.groupBalance(groupId)) return 1;
   if (path == RoutePaths.groupPeople(groupId)) return 2;
   if (path == RoutePaths.groupExpenses(groupId)) return 0;
@@ -90,11 +110,17 @@ class _KeepAliveTabState extends State<_KeepAliveTab>
 
 class GroupDetailPage extends ConsumerStatefulWidget {
   final String groupId;
+  final bool readOnlyPreview;
+  final String? previewToken;
+  final InviteAccessMode? previewAccessMode;
   final GroupDetailTab initialTab;
 
   const GroupDetailPage({
     super.key,
     required this.groupId,
+    this.readOnlyPreview = false,
+    this.previewToken,
+    this.previewAccessMode,
     this.initialTab = GroupDetailTab.expenses,
   });
 
@@ -133,7 +159,11 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
           );
         }
         return _GroupDetailContent(
+          key: ValueKey<String>('group-detail-${group.id}-${group.isPersonal}'),
           group: group,
+          readOnlyPreview: widget.readOnlyPreview,
+          previewToken: widget.previewToken,
+          previewAccessMode: widget.previewAccessMode,
           initialTab: widget.initialTab,
         );
       },
@@ -145,10 +175,17 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
 
 class _GroupDetailContent extends ConsumerStatefulWidget {
   final Group group;
+  final bool readOnlyPreview;
+  final String? previewToken;
+  final InviteAccessMode? previewAccessMode;
   final GroupDetailTab initialTab;
 
   const _GroupDetailContent({
+    super.key,
     required this.group,
+    required this.readOnlyPreview,
+    required this.previewToken,
+    required this.previewAccessMode,
     required this.initialTab,
   });
 
@@ -175,6 +212,9 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
   int? _programmaticTargetPage;
 
   int _tabIndexFromInitialTab() {
+    // Personal lists have no tabs. Keep the expenses URL so converting
+    // list → group → list cannot reopen on Balance/People.
+    if (widget.group.isPersonal) return 0;
     // Decorative hash updates can leave GoRouter on the originally matched
     // tab while the address bar shows another. Prefer the browser path on web
     // so remounts stay aligned with the location.
@@ -196,10 +236,25 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     return groupDetailTabIndexFromPath(
       path: path,
       groupId: widget.group.id,
+      readOnlyPreview: widget.readOnlyPreview,
+      previewToken: widget.previewToken,
     );
   }
 
   String _targetPathForTabIndex(int index) {
+    if (widget.readOnlyPreview) {
+      final token = widget.previewToken ?? '';
+      if (token.isEmpty) return RoutePaths.home;
+      switch (index) {
+        case 1:
+          return RoutePaths.invitePreviewBalance(token);
+        case 2:
+          return RoutePaths.invitePreviewPeople(token);
+        case 0:
+        default:
+          return RoutePaths.invitePreviewExpenses(token);
+      }
+    }
     switch (index) {
       case 1:
         return RoutePaths.groupBalance(widget.group.id);
@@ -240,6 +295,11 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
   }
 
   void _navigateBack() {
+    // Preview Join may have set pending invite; clear on dismiss so
+    // home is not redirected straight back to /invite.
+    if (widget.readOnlyPreview) {
+      clearInviteFlowState(ref);
+    }
     popOrGo(context, RoutePaths.home);
   }
 
@@ -253,15 +313,15 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
   }
 
   Future<void> _onRefresh() async {
-    ref.invalidate(futureGroupProvider(widget.group.id));
-    ref.invalidate(expensesByGroupProvider(widget.group.id));
-    ref.invalidate(participantsByGroupProvider(widget.group.id));
-    ref.invalidate(tagsByGroupProvider(widget.group.id));
-    ref.invalidate(membersByGroupProvider(widget.group.id));
-    ref.invalidate(myRoleInGroupProvider(widget.group.id));
+    if (widget.readOnlyPreview) return;
+    final localOnly = ref.read(effectiveLocalOnlyProvider);
+    if (localOnly) return;
+    Log.info('Group detail refresh: syncing group ${widget.group.id}');
+    await ref.read(dataSyncServiceProvider.notifier).syncNow();
+    Log.info('Group detail refresh: sync complete');
   }
 
-  Widget _buildAppBarTitle(BuildContext context, {required bool centerTitle}) {
+  Widget _buildAppBarTitle(BuildContext context) {
     final theme = Theme.of(context);
     final fullName = widget.group.name;
     final groupColor = widget.group.color != null
@@ -276,40 +336,30 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     final letter = fullName.trim().isNotEmpty
         ? fullName.trim().characters.first.toUpperCase()
         : '?';
-    final nameText = UserText(
-      fullName,
-      key: const Key('group_detail_title'),
-      style: theme.textTheme.titleLarge?.copyWith(
-        fontWeight: FontWeight.bold,
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      semanticsLabel: fullName,
-    );
-    // Wide/web: shrink-wrap so the name can sit in the band center.
-    // Narrow: fill the start-aligned slot up to the actions before ellipsis.
+    // Fill the start-aligned title slot so the name can use space up to the
+    // actions before ellipsis (LTR start=left, RTL start=right).
     final titleRow = Row(
-      key: const Key('group_detail_title_row'),
-      mainAxisSize: centerTitle ? MainAxisSize.min : MainAxisSize.max,
       children: [
-        CircleAvatar(
+        SafaehGlyphAvatar(
           radius: 18,
+          icon: iconData,
+          letter: letter,
           backgroundColor: groupColor,
-          child: iconData != null
-              ? Icon(iconData, size: 20, color: avatarFg)
-              : Text(
-                  letter,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: avatarFg,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+          foregroundColor: avatarFg,
         ),
         const SizedBox(width: 10),
-        if (centerTitle)
-          Flexible(child: nameText)
-        else
-          Expanded(child: nameText),
+        Expanded(
+          child: SafaehUserText(
+            fullName,
+            key: const Key('group_detail_title'),
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            semanticsLabel: fullName,
+          ),
+        ),
       ],
     );
     return Semantics(
@@ -319,31 +369,12 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
   }
 
   Widget _buildArchivedBanner(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            Icon(
-              Icons.archive_outlined,
-              size: 20,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                (widget.group.isPersonal ? 'list_archived' : 'group_archived')
-                    .tr(),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SafaehInlineBanner(
+      fullBleed: true,
+      tone: SafaehBannerTone.info,
+      icon: Icons.archive_outlined,
+      message: (widget.group.isPersonal ? 'list_archived' : 'group_archived')
+          .tr(),
     );
   }
 
@@ -353,8 +384,9 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     GroupRole? myRole,
     bool localOnly,
   ) {
+    if (widget.readOnlyPreview) return null;
     final isOwnerOrAdmin =
-        true;
+        localOnly || myRole == GroupRole.owner || myRole == GroupRole.admin;
     final canAddExpense = isOwnerOrAdmin || widget.group.allowMemberAddExpense;
 
     if (index == 0) {
@@ -393,77 +425,166 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     return null;
   }
 
+  Widget? _buildPreviewJoinBar(BuildContext context) {
+    if (!widget.readOnlyPreview) return null;
+    if (widget.previewAccessMode != InviteAccessMode.readonlyJoin) return null;
+    final token = widget.previewToken;
+    if (token == null || token.isEmpty) return null;
+    final theme = Theme.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Card(
+          elevation: 2,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'invite_preview_readonly_join_message'.tr(),
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(
+                  onPressed: () {
+                    final settings = ref.read(hisabSettingsProvidersProvider);
+                    if (settings != null) {
+                      ref
+                          .read(
+                            settings
+                                .provider(pendingInviteTokenSettingDef)
+                                .notifier,
+                          )
+                          .set(token);
+                      ref
+                          .read(
+                            settings
+                                .provider(pendingInviteAutoJoinSettingDef)
+                                .notifier,
+                          )
+                          .set(true);
+                    }
+                    context.push(RoutePaths.inviteAccept(token));
+                  },
+                  child: Text('invite_preview_join_cta'.tr()),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ensureRouteReady(context);
-    const localOnly = true;
-    final myRoleAsync = ref.watch(myRoleInGroupProvider(widget.group.id));
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
+    final myRoleAsync = localOnly
+        ? const AsyncValue.data(null)
+        : ref.watch(myRoleInGroupProvider(widget.group.id));
     final myRole = myRoleAsync.value;
 
     final canPop = routerCanPop(context);
-    return PopScope(
+    return MembershipCelebrationBinder(
+      groupId: widget.group.id,
+      child: PopScope(
         canPop: canPop,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _navigateBack();
         },
         child: LayoutBuilder(
           builder: (context, layoutConstraints) {
-            // Center only when the content band is active. Phone width plus
-            // several actions leaves no safe symmetric title slot.
-            final centerTitle = LayoutBreakpoints.isTabletOrWider(context);
             if (!routeReady) {
               return Scaffold(
-                appBar: ContentAlignedAppBar(
+                appBar: SafaehContentAlignedAppBar.forContentArea(
+                  context,
                   contentAreaWidth: layoutConstraints.maxWidth,
-                  centerTitle: centerTitle,
+                  centerTitle: false,
                   leading: IconButton(
                     icon: const Icon(Icons.arrow_back),
                     onPressed: _navigateBack,
                   ),
-                  title: _buildAppBarTitle(context, centerTitle: centerTitle),
+                  title: _buildAppBarTitle(context),
                 ),
                 body: const SizedBox.shrink(),
               );
             }
             return Scaffold(
-              floatingActionButtonLocation: ContentAlignedFabLocation.of(
+              floatingActionButtonAnimator:
+                  const SafaehLayoutFollowingFabAnimator(),
+              floatingActionButtonLocation: SafaehContentAlignedFabLocation.of(
                 context,
                 contentAreaWidth: layoutConstraints.maxWidth,
               ),
-              appBar: ContentAlignedAppBar(
+              appBar: SafaehContentAlignedAppBar.forContentArea(
+                context,
                 contentAreaWidth: layoutConstraints.maxWidth,
-                centerTitle: centerTitle,
+                centerTitle: false,
                 leading: IconButton(
                   icon: const Icon(Icons.arrow_back),
                   onPressed: _navigateBack,
                 ),
-                title: _buildAppBarTitle(context, centerTitle: centerTitle),
+                title: _buildAppBarTitle(context),
                 actions: [
-                  IconButton(
-                    icon: const Icon(Icons.analytics_outlined),
-                    tooltip: 'analytics'.tr(),
-                    onPressed: () => context.push(
-                      RoutePaths.groupAnalytics(widget.group.id),
+                  if (!widget.readOnlyPreview)
+                    IconButton(
+                      icon: const Icon(Icons.analytics_outlined),
+                      tooltip: 'analytics'.tr(),
+                      onPressed: () => context.push(
+                        RoutePaths.groupAnalytics(widget.group.id),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.settings),
-                    onPressed: () => context.push(
-                      RoutePaths.groupSettings(widget.group.id),
+                  if (!widget.readOnlyPreview)
+                    IconButton(
+                      icon: const Icon(Icons.map_outlined),
+                      tooltip: 'map'.tr(),
+                      onPressed: () =>
+                          context.push(RoutePaths.groupMap(widget.group.id)),
                     ),
-                  ),
+                  if (!localOnly &&
+                      !widget.readOnlyPreview &&
+                      (myRole == GroupRole.owner ||
+                          myRole == GroupRole.admin) &&
+                      !widget.group.isPersonal)
+                    IconButton(
+                      icon: const Icon(Icons.person_add),
+                      tooltip: 'invite_people'.tr(),
+                      onPressed: () =>
+                          showCreateInviteSheet(context, ref, widget.group.id),
+                    ),
+                  if (!widget.readOnlyPreview)
+                    IconButton(
+                      icon: const Icon(Icons.settings),
+                      onPressed: () => context.push(
+                        RoutePaths.groupSettings(widget.group.id),
+                      ),
+                    ),
                 ],
               ),
-              body: ConstrainedContent(
+              body: SafaehContentBand(
+                railAware: true,
                 child: Column(
                   children: [
                     if (widget.group.isArchived) _buildArchivedBanner(context),
                     if (widget.group.isPersonal) ...[
+                      _PersonalBudgetHeader(group: widget.group),
+                      if (!widget.readOnlyPreview)
+                        _PersonalPendingTransactionsCard(
+                          groupId: widget.group.id,
+                        ),
                       Expanded(
                         child: _ExpensesTab(
                           groupId: widget.group.id,
                           group: widget.group,
                           onRefresh: _onRefresh,
+                          readOnlyPreview: widget.readOnlyPreview,
+                          previewToken: widget.previewToken,
                         ),
                       ),
                     ] else ...[
@@ -632,15 +753,19 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
                                   groupId: widget.group.id,
                                   group: widget.group,
                                   onRefresh: _onRefresh,
+                                  readOnlyPreview: widget.readOnlyPreview,
+                                  previewToken: widget.previewToken,
                                 ),
                                 1 => _BalanceTab(
                                   groupId: widget.group.id,
                                   onRefresh: _onRefresh,
+                                  readOnlyPreview: widget.readOnlyPreview,
                                 ),
                                 _ => _PeopleTab(
                                   groupId: widget.group.id,
                                   group: widget.group,
                                   onRefresh: _onRefresh,
+                                  readOnlyPreview: widget.readOnlyPreview,
                                 ),
                               },
                             );
@@ -662,9 +787,154 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
                     ) ??
                     const SizedBox.shrink(),
               ),
+              bottomNavigationBar: _buildPreviewJoinBar(context),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Budget summary for personal groups: My budget + total spent; theme-aware color when near/over budget.
+class _PersonalBudgetHeader extends ConsumerWidget {
+  const _PersonalBudgetHeader({required this.group});
+
+  final Group group;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final expensesAsync = ref.watch(expensesByGroupProvider(group.id));
+
+    return expensesAsync.when(
+      data: (expenses) {
+        final totalSpentCents = expenses.fold<int>(
+          0,
+          (s, e) => s + contributionToExpenseTotal(e),
+        );
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: PersonalBudgetCard(
+            group: group,
+            spentCents: totalSpentCents,
+            budgetCents: group.budgetAmountCents,
+            showTitle: false,
+          ),
+        );
+      },
+      loading: () => const Padding(
+        padding: EdgeInsets.all(16),
+        child: SizedBox(
+          height: 56,
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      ),
+      error: (_, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Review entry point for notification drafts routed to a personal list.
+///
+/// This stays above the expense list so a pending notification is visible in
+/// the same place where it will eventually be added. It is intentionally
+/// hidden on unsupported platforms and when there is nothing to review.
+class _PersonalPendingTransactionsCard extends ConsumerWidget {
+  const _PersonalPendingTransactionsCard({required this.groupId});
+
+  final String groupId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!scannerAvailable) return const SizedBox.shrink();
+
+    final draftsAsync = ref.watch(pendingDraftsForGroupProvider(groupId));
+    return draftsAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (drafts) {
+        if (drafts.isEmpty) return const SizedBox.shrink();
+
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
+        final count = drafts.length;
+        final countLabel = 'scanner_pending_count'.tr(args: [count.toString()]);
+
+        void openReview() {
+          context.push(RoutePaths.scannerPendingForGroup(groupId));
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Card(
+            clipBehavior: Clip.antiAlias,
+            margin: EdgeInsets.zero,
+            child: InkWell(
+              onTap: openReview,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(
+                          Icons.fact_check_outlined,
+                          size: 20,
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'scanner_pending_title'.tr(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            countLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: openReview,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.checklist, size: 17),
+                      label: Text('scanner_review'.tr()),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -673,16 +943,25 @@ class _ExpensesTab extends ConsumerStatefulWidget {
   final String groupId;
   final Group group;
   final Future<void> Function() onRefresh;
+  final bool readOnlyPreview;
+  final String? previewToken;
 
   const _ExpensesTab({
     required this.groupId,
     required this.group,
     required this.onRefresh,
+    required this.readOnlyPreview,
+    required this.previewToken,
   });
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
   static Widget _buildError(WidgetRef ref, String groupId, Object error) {
+    sendErrorTelemetryIfOnline(
+      ref,
+      message: error.toString(),
+      details: error.toString(),
+    );
     return Center(
       child: ErrorContentWidget(
         message: error.toString(),
@@ -750,6 +1029,8 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     final groupId = widget.groupId;
     final group = widget.group;
     final onRefresh = widget.onRefresh;
+    final readOnlyPreview = widget.readOnlyPreview;
+    final previewToken = widget.previewToken;
 
     final expensesAsync = ref.watch(expensesByGroupProvider(groupId));
     final participantsAsync = ref.watch(participantsByGroupProvider(groupId));
@@ -1052,7 +1333,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                         const SizedBox(width: 8),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 112),
-                          child: UserText(
+                          child: SafaehUserText(
                             dateChipLabel(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1300,7 +1581,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                     case _ExpenseListDateHeaderItem():
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                        child: GroupSectionHeader(
+                        child: SafaehSectionHeader(
                           label: dateFormat.format(item.date),
                         ),
                       );
@@ -1321,6 +1602,16 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                         groupCurrencyCode: group.currencyCode,
                         showDisclosure: true,
                         onTap: () {
+                          final token = previewToken;
+                          if (readOnlyPreview && token != null) {
+                            context.push(
+                              RoutePaths.invitePreviewExpenseDetail(
+                                token,
+                                expense.id,
+                              ),
+                            );
+                            return;
+                          }
                           context.push(
                             RoutePaths.groupExpenseDetail(groupId, expense.id),
                           );
@@ -1344,10 +1635,12 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
 class _BalanceTab extends ConsumerWidget {
   final String groupId;
   final Future<void> Function() onRefresh;
+  final bool readOnlyPreview;
 
   const _BalanceTab({
     required this.groupId,
     required this.onRefresh,
+    required this.readOnlyPreview,
   });
 
   @override
@@ -1355,7 +1648,7 @@ class _BalanceTab extends ConsumerWidget {
     return BalanceList(
       groupId: groupId,
       onRefresh: onRefresh,
-      readOnlyMode: false,
+      readOnlyMode: readOnlyPreview,
     );
   }
 }
@@ -1364,11 +1657,13 @@ class _PeopleTab extends ConsumerStatefulWidget {
   final String groupId;
   final Group group;
   final Future<void> Function() onRefresh;
+  final bool readOnlyPreview;
 
   const _PeopleTab({
     required this.groupId,
     required this.group,
     required this.onRefresh,
+    required this.readOnlyPreview,
   });
 
   @override
@@ -1398,11 +1693,18 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     final groupId = widget.groupId;
     final group = widget.group;
     final onRefresh = widget.onRefresh;
-    const localOnly = true;
+    final readOnlyPreview = widget.readOnlyPreview;
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
     final participantsAsync = ref.watch(participantsByGroupProvider(groupId));
-    const membersAsync = AsyncValue<List<GroupMember>>.data([]);
-    final myRoleAsync = ref.watch(myRoleInGroupProvider(groupId));
-    const myMemberAsync = AsyncValue<GroupMember?>.data(null);
+    final membersAsync = localOnly
+        ? const AsyncValue<List<GroupMember>>.data([])
+        : ref.watch(membersByGroupProvider(groupId));
+    final myRoleAsync = localOnly
+        ? const AsyncValue.data(null)
+        : ref.watch(myRoleInGroupProvider(groupId));
+    final myMemberAsync = localOnly
+        ? const AsyncValue<GroupMember?>.data(null)
+        : ref.watch(myMemberInGroupProvider(groupId));
     return participantsAsync.when(
       data: (participants) {
         return membersAsync.when(
@@ -1411,7 +1713,10 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
             final myRole = myRoleAsync.value;
             final myParticipantId = myMemberAsync.value?.participantId;
             final isOwnerOrAdmin =
-                true;
+                !readOnlyPreview &&
+                (localOnly ||
+                    myRole == GroupRole.owner ||
+                    myRole == GroupRole.admin);
 
             // Build lookup: participantId -> GroupMember
             final memberByParticipantId = <String, GroupMember>{};
@@ -1513,14 +1818,15 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
                   else
                     ...activeParticipants.map((p) {
                       final linkedMember = memberByParticipantId[p.id];
-                      final hasUserId = p.userId != null;
+                      final membership = peopleRowMembership(
+                        linkedMember: linkedMember,
+                        participantUserId: p.userId,
+                        leftAt: p.leftAt,
+                        groupOwnerId: group.ownerId,
+                      );
                       final isActive = linkedMember != null;
-                      final isLeft = hasUserId && !isActive;
-                      final roleLabel = isActive
-                          ? _roleLabel(linkedMember.role)
-                          : isLeft
-                          ? 'left'.tr()
-                          : null;
+                      final isLeft = membership.isLeft;
+                      final roleLabel = membership.roleKey?.tr();
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -1529,7 +1835,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
                           name: p.name,
                           avatarId: p.avatarId,
                           subtitle: roleLabel,
-                          muted: isLeft,
+                          muted: membership.muted,
                           trailing: _buildTrailing(
                             context,
                             ref,
@@ -1549,7 +1855,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
                     }),
                   if (pastParticipants.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    GroupSectionHeader(label: 'past_members'.tr()),
+                    SafaehSectionHeader(label: 'past_members'.tr()),
                     const SizedBox(height: 10),
                     ...pastParticipants.map((p) {
                       return Padding(
@@ -1570,6 +1876,11 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           },
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, st) {
+            sendErrorTelemetryIfOnline(
+              ref,
+              message: e.toString(),
+              details: e.toString(),
+            );
             return Center(
               child: ErrorContentWidget(
                 message: e.toString(),
@@ -1584,6 +1895,11 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, st) {
+        sendErrorTelemetryIfOnline(
+          ref,
+          message: e.toString(),
+          details: e.toString(),
+        );
         return Center(
           child: ErrorContentWidget(
             message: e.toString(),
@@ -1625,14 +1941,15 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     void addRow(Participant p, int depth) {
       if (!visited.add(p.id)) return;
       final linkedMember = memberByParticipantId[p.id];
-      final hasUserId = p.userId != null;
+      final membership = peopleRowMembership(
+        linkedMember: linkedMember,
+        participantUserId: p.userId,
+        leftAt: p.leftAt,
+        groupOwnerId: group.ownerId,
+      );
       final isActive = linkedMember != null;
-      final isLeft = hasUserId && !isActive;
-      final roleLabel = isActive
-          ? _roleLabel(linkedMember.role)
-          : isLeft
-          ? 'left'.tr()
-          : null;
+      final isLeft = membership.isLeft;
+      final roleLabel = membership.roleKey?.tr();
       final canEditBranch =
           isOwnerOrAdmin ||
           (currentUserParticipantId != null &&
@@ -1647,8 +1964,14 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       final children = List<Participant>.from(
         childrenByParent[p.id] ?? const <Participant>[],
       )..sort((a, b) => a.order.compareTo(b.order));
+      final me = ref.read(currentUserProvider);
+      final isSelfGuest =
+          linkedMember != null &&
+          me?.id == linkedMember.userId &&
+          (me?.isDeviceGuest ?? false);
       final participantActionsAvailable =
-          (isActive && isOwnerOrAdmin && linkedMember.role != 'owner') ||
+          (isActive && isOwnerOrAdmin) ||
+          isSelfGuest ||
           (isLeft && isOwnerOrAdmin) ||
           (!isActive && !isLeft && isOwnerOrAdmin);
       Widget? trailing;
@@ -1719,7 +2042,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
             name: p.name,
             avatarId: p.avatarId,
             subtitle: householdLabel,
-            muted: isLeft,
+            muted: membership.muted,
             trailing: trailing,
           ),
         ),
@@ -1785,47 +2108,33 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     List<GroupMember> members, {
     required bool participantActionsAvailable,
   }) async {
-    final action = await showResponsiveSheet<_HouseholdAction>(
-      context: context,
+    final action = await showActionSheet<_HouseholdAction>(
+      context,
       title: participant.name,
-      isScrollControlled: true,
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).padding.bottom + 16,
-            ),
-            child: SheetOptionList(
-              children: [
-                SheetOptionTile(
-                  title: 'add_dependent'.tr(),
-                  leading: const Icon(Icons.person_add_alt_1),
-                  onTap: () =>
-                      Navigator.pop(ctx, _HouseholdAction.addDependent),
-                ),
-                SheetOptionTile(
-                  title: 'unnamed_dependents'.tr(),
-                  leading: const Icon(Icons.people_outline),
-                  onTap: () => Navigator.pop(ctx, _HouseholdAction.editCount),
-                ),
-                SheetOptionTile(
-                  title: 'household_move'.tr(),
-                  leading: const Icon(Icons.drive_file_move_outlined),
-                  onTap: () => Navigator.pop(ctx, _HouseholdAction.move),
-                ),
-                if (participantActionsAvailable)
-                  SheetOptionTile(
-                    title: 'household_manage_participant'.tr(),
-                    leading: const Icon(Icons.manage_accounts_outlined),
-                    onTap: () =>
-                        Navigator.pop(ctx, _HouseholdAction.participantActions),
-                  ),
-              ],
-            ),
-          ),
+      actions: [
+        SheetAction(
+          value: _HouseholdAction.addDependent,
+          label: 'add_dependent'.tr(),
+          leading: const Icon(Icons.person_add_alt_1),
         ),
-      ),
+        SheetAction(
+          value: _HouseholdAction.editCount,
+          label: 'unnamed_dependents'.tr(),
+          leading: const Icon(Icons.people_outline),
+        ),
+        SheetAction(
+          value: _HouseholdAction.move,
+          label: 'household_move'.tr(),
+          leading: const Icon(Icons.drive_file_move_outlined),
+        ),
+        if (participantActionsAvailable)
+          SheetAction(
+            value: _HouseholdAction.participantActions,
+            label: 'household_manage_participant'.tr(),
+            leading: const Icon(Icons.manage_accounts_outlined),
+          ),
+      ],
     );
     if (action == null || !context.mounted) return;
     switch (action) {
@@ -1848,17 +2157,30 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           allParticipants,
         );
       case _HouseholdAction.participantActions:
-        if (isActive &&
-            isOwnerOrAdmin &&
-            linkedMember != null &&
-            linkedMember.role != 'owner') {
-          await _showActiveParticipantActions(
-            context,
-            ref,
-            participant,
-            linkedMember,
-            myRole,
-          );
+        if (isActive && linkedMember != null) {
+          final me = ref.read(currentUserProvider);
+          final isSelfGuest =
+              me?.id == linkedMember.userId && (me?.isDeviceGuest ?? false);
+          final canManage = isOwnerOrAdmin && linkedMember.role != 'owner';
+          final inspectOwner =
+              isOwnerOrAdmin &&
+              linkedMember.role == 'owner' &&
+              me?.id != linkedMember.userId;
+          if (canManage || isSelfGuest || inspectOwner) {
+            await _showActiveParticipantActions(
+              context,
+              ref,
+              groupId,
+              participant,
+              linkedMember,
+              myRole,
+              members,
+              allParticipants,
+              canManage: canManage,
+              isSelfGuest: isSelfGuest,
+              inspectOwner: inspectOwner,
+            );
+          }
         } else if (isLeft && isOwnerOrAdmin) {
           await _showLeftParticipantActions(context, ref, groupId, participant);
         } else if (!isActive && !isLeft && isOwnerOrAdmin) {
@@ -1890,6 +2212,16 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       centerInFullViewport: true,
     );
     if (name == null || FormValidators.participantName(name) != null) return;
+    if (!context.mounted) return;
+    if (!await confirmPlusGatedMutation(
+      context,
+      ref,
+      action: PlusGateAction.addPerson,
+      groupId: groupId,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
     try {
       await ref
           .read(participantRepositoryProvider)
@@ -1899,7 +2231,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
             participants.length,
             parentParticipantId: parent.id,
           );
-      ref.invalidate(participantsByGroupProvider(groupId));
     } catch (e, st) {
       Log.warning('Add dependent failed', error: e, stackTrace: st);
       if (context.mounted) context.showError('generic_error'.tr());
@@ -1928,7 +2259,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       await ref
           .read(participantRepositoryProvider)
           .update(participant.copyWith(unnamedDependentCount: count));
-      ref.invalidate(participantsByGroupProvider(participant.groupId));
     } catch (e, st) {
       Log.warning('Update household count failed', error: e, stackTrace: st);
       if (context.mounted) context.showError('generic_error'.tr());
@@ -1983,7 +2313,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
                 ? participant.copyWith(clearParentParticipantId: true)
                 : participant.copyWith(parentParticipantId: choice),
           );
-      ref.invalidate(participantsByGroupProvider(participant.groupId));
     } catch (e, st) {
       Log.warning(
         'Move household participant failed',
@@ -2008,18 +2337,34 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     List<GroupMember> members,
     List<Participant> participants,
   ) {
-    // Active member with member-management actions
-    if (isActive && isOwnerOrAdmin && linkedMember!.role != 'owner') {
-      return IconButton(
-        icon: const Icon(Icons.more_vert),
-        onPressed: () => _showActiveParticipantActions(
-          context,
-          ref,
-          participant,
-          linkedMember,
-          myRole,
-        ),
-      );
+    // Active member: owner/admin manage others; a guest can fix their own name.
+    if (isActive && linkedMember != null) {
+      final me = ref.read(currentUserProvider);
+      final isSelfGuest =
+          me?.id == linkedMember.userId && (me?.isDeviceGuest ?? false);
+      final canManage = isOwnerOrAdmin && linkedMember.role != 'owner';
+      final inspectOwner =
+          isOwnerOrAdmin &&
+          linkedMember.role == 'owner' &&
+          me?.id != linkedMember.userId;
+      if (canManage || isSelfGuest || inspectOwner) {
+        return IconButton(
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => _showActiveParticipantActions(
+            context,
+            ref,
+            groupId,
+            participant,
+            linkedMember,
+            myRole,
+            members,
+            participants,
+            canManage: canManage,
+            isSelfGuest: isSelfGuest,
+            inspectOwner: inspectOwner,
+          ),
+        );
+      }
     }
 
     // Left participant (had userId, no current member) — allow archive to remove from list
@@ -2053,76 +2398,156 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
   Future<void> _showActiveParticipantActions(
     BuildContext context,
     WidgetRef ref,
+    String groupId,
     Participant participant,
     GroupMember linkedMember,
     GroupRole? myRole,
-  ) async {
-    final action = await showResponsiveSheet<String>(
-      context: context,
+    List<GroupMember> members,
+    List<Participant> participants, {
+    required bool canManage,
+    required bool isSelfGuest,
+    bool inspectOwner = false,
+  }) async {
+    var targetGuest = isSelfGuest;
+    var guestKnown = isSelfGuest || ref.read(effectiveLocalOnlyProvider);
+    if (!isSelfGuest &&
+        (canManage || inspectOwner) &&
+        !ref.read(effectiveLocalOnlyProvider)) {
+      try {
+        targetGuest = await ref
+            .read(groupMemberRepositoryProvider)
+            .isDeviceGuestUser(linkedMember.userId);
+        guestKnown = true;
+      } catch (error, stackTrace) {
+        Log.debug(
+          'isDeviceGuestUser failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (!context.mounted) return;
+    if (!canManage && !isSelfGuest && !targetGuest) return;
+    final canElevate =
+        canManage && myRole == GroupRole.owner && guestKnown && !targetGuest;
+    final action = await showActionSheet<String>(
+      context,
       title: participant.name,
-      isScrollControlled: true,
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).padding.bottom + 16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!LayoutBreakpoints.isTabletOrWider(context))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: UserText(
-                      participant.name,
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                SheetOptionList(
-                  children: [
-                    SheetOptionTile(
-                      title: 'edit_name'.tr(),
-                      leading: const Icon(Icons.edit_outlined),
-                      onTap: () => Navigator.pop(ctx, 'edit'),
-                    ),
-                    if (myRole == GroupRole.owner) ...[
-                      SheetOptionTile(
-                        title: 'change_role'.tr(),
-                        leading: const Icon(Icons.manage_accounts_outlined),
-                        onTap: () => Navigator.pop(ctx, 'role'),
-                      ),
-                      SheetOptionTile(
-                        title: 'transfer_ownership'.tr(),
-                        leading: const Icon(Icons.swap_horiz),
-                        onTap: () => Navigator.pop(ctx, 'transfer'),
-                      ),
-                    ],
-                    SheetOptionTile(
-                      title: 'kick_member'.tr(),
-                      leading: Icon(
-                        Icons.person_remove_outlined,
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
-                      destructive: true,
-                      onTap: () => Navigator.pop(ctx, 'kick'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+      actions: [
+        if (canManage || isSelfGuest)
+          SheetAction(
+            value: 'edit',
+            label: 'edit_name'.tr(),
+            leading: const Icon(Icons.edit_outlined),
           ),
-        ),
-      ),
+        if (targetGuest)
+          SheetAction(
+            value: 'reassign',
+            label:
+                (isSelfGuest ? 'guest_not_this_person' : 'guest_change_person')
+                    .tr(),
+            leading: const Icon(Icons.switch_account_outlined),
+          ),
+        if (canElevate) ...[
+          SheetAction(
+            value: 'role',
+            label: 'change_role'.tr(),
+            leading: const Icon(Icons.manage_accounts_outlined),
+          ),
+          SheetAction(
+            value: 'transfer',
+            label: 'transfer_ownership'.tr(),
+            leading: const Icon(Icons.swap_horiz),
+          ),
+        ],
+        if (canManage)
+          SheetAction(
+            value: 'kick',
+            label: targetGuest
+                ? 'guest_remove_keep_person'.tr()
+                : 'kick_member'.tr(),
+            leading: const Icon(Icons.person_remove_outlined),
+            destructive: true,
+          ),
+      ],
     );
     if (action == null || !context.mounted) return;
     if (action == 'edit') {
       await _showEditParticipant(context, ref, participant);
       return;
     }
+    if (action == 'reassign') {
+      await _reassignGuestIdentity(
+        context,
+        ref,
+        groupId,
+        linkedMember,
+        participant,
+        members,
+        participants,
+        isSelf: isSelfGuest,
+      );
+      return;
+    }
     await _onMemberAction(context, ref, action, linkedMember);
+  }
+
+  Future<void> _reassignGuestIdentity(
+    BuildContext context,
+    WidgetRef ref,
+    String groupId,
+    GroupMember member,
+    Participant current,
+    List<GroupMember> members,
+    List<Participant> participants, {
+    required bool isSelf,
+  }) async {
+    final taken = {
+      for (final m in members)
+        if (m.participantId != null && m.userId != member.userId)
+          m.participantId!,
+    };
+    final people = [
+      for (final person in participants)
+        if (person.leftAt == null &&
+            person.id != current.id &&
+            (person.userId == null || person.userId == member.userId) &&
+            !taken.contains(person.id))
+          {'id': person.id, 'name': person.name, 'avatar_id': person.avatarId},
+    ];
+    final identity = await showGuestJoinIdentitySheet(
+      context,
+      people: people,
+      titleKey: isSelf ? 'guest_not_this_person' : 'guest_change_person',
+      confirmKey: 'guest_reassign_confirm',
+    );
+    if (identity == null || !context.mounted) return;
+    try {
+      await ref
+          .read(groupMemberRepositoryProvider)
+          .reassignGuestParticipant(
+            groupId,
+            userId: member.userId,
+            participantId: identity.participantId,
+            newParticipantName: identity.name,
+          );
+      final resolvedName = identity.displayName?.trim();
+      if (isSelf && resolvedName != null && resolvedName.isNotEmpty) {
+        await ref.read(authServiceProvider).updateProfile(name: resolvedName);
+      }
+      await ref.read(dataSyncServiceProvider.notifier).syncNow();
+      if (context.mounted) {
+        context.showSuccess('guest_reassign_done'.tr());
+      }
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Guest reassign failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (context.mounted) context.showError('generic_error'.tr());
+    }
   }
 
   Future<void> _showLeftParticipantActions(
@@ -2131,44 +2556,17 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     String groupId,
     Participant participant,
   ) async {
-    final action = await showResponsiveSheet<String>(
-      context: context,
+    final action = await showActionSheet<String>(
+      context,
       title: participant.name,
-      isScrollControlled: true,
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).padding.bottom + 16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!LayoutBreakpoints.isTabletOrWider(context))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: UserText(
-                      participant.name,
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                SheetOptionList(
-                  children: [
-                    SheetOptionTile(
-                      title: 'archive_participant'.tr(),
-                      leading: const Icon(Icons.archive_outlined),
-                      onTap: () => Navigator.pop(ctx, 'archive'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+      actions: [
+        SheetAction(
+          value: 'archive',
+          label: 'archive_participant'.tr(),
+          leading: const Icon(Icons.archive_outlined),
         ),
-      ),
+      ],
     );
     if (action != 'archive' || !context.mounted) return;
     await _showArchiveParticipant(context, ref, groupId, participant);
@@ -2183,59 +2581,29 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     List<GroupMember> members,
     List<Participant> participants,
   ) async {
-    final action = await showResponsiveSheet<String>(
-      context: context,
+    final action = await showActionSheet<String>(
+      context,
       title: participant.name,
-      isScrollControlled: true,
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).padding.bottom + 16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!LayoutBreakpoints.isTabletOrWider(context))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: UserText(
-                      participant.name,
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                SheetOptionList(
-                  children: [
-                    SheetOptionTile(
-                      title: 'edit_name'.tr(),
-                      leading: const Icon(Icons.edit_outlined),
-                      onTap: () => Navigator.pop(ctx, 'edit'),
-                    ),
-                    if (!localOnly)
-                      SheetOptionTile(
-                        title: 'merge_with_user'.tr(),
-                        leading: const Icon(Icons.merge_type),
-                        onTap: () => Navigator.pop(ctx, 'merge'),
-                      ),
-                    SheetOptionTile(
-                      title: 'delete_participant'.tr(),
-                      leading: Icon(
-                        Icons.delete_outline,
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
-                      destructive: true,
-                      onTap: () => Navigator.pop(ctx, 'delete'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+      actions: [
+        SheetAction(
+          value: 'edit',
+          label: 'edit_name'.tr(),
+          leading: const Icon(Icons.edit_outlined),
         ),
-      ),
+        if (!localOnly)
+          SheetAction(
+            value: 'merge',
+            label: 'merge_with_user'.tr(),
+            leading: const Icon(Icons.merge_type),
+          ),
+        SheetAction(
+          value: 'delete',
+          label: 'delete_participant'.tr(),
+          leading: const Icon(Icons.delete_outline),
+          destructive: true,
+        ),
+      ],
     );
     if (action == null || !context.mounted) return;
     if (action == 'edit') {
@@ -2281,7 +2649,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
         await ref
             .read(participantRepositoryProvider)
             .archive(groupId, participant.id);
-        ref.invalidate(participantsByGroupProvider(groupId));
+        if (!ref.read(effectiveLocalOnlyProvider)) {
+          await ref.read(dataSyncServiceProvider.notifier).syncNow();
+        }
         await fireCelebration(
           ref,
           CelebrationKind.personLeft,
@@ -2318,7 +2688,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       await ref
           .read(participantRepositoryProvider)
           .update(participant.copyWith(name: newName));
-      ref.invalidate(participantsByGroupProvider(groupId));
     }
   }
 
@@ -2337,7 +2706,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
   /// Promote a removed parent’s direct branches and carry its unresolved net
   /// balance to those branches before the participant is archived.  This is
   /// intentionally done before the membership/archive RPC so the local and
-  /// Keep the participant tree valid at every intermediate state.
+  /// online paths keep the same valid tree at every intermediate state.
   Future<void> _preserveHouseholdOnParticipantRemoval(
     WidgetRef ref,
     String groupId,
@@ -2512,7 +2881,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           await ref
               .read(participantRepositoryProvider)
               .archive(groupId, participant.id);
-          ref.invalidate(participantsByGroupProvider(groupId));
+          if (!ref.read(effectiveLocalOnlyProvider)) {
+            await ref.read(dataSyncServiceProvider.notifier).syncNow();
+          }
           await fireCelebration(
             ref,
             CelebrationKind.personLeft,
@@ -2525,7 +2896,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           }
         } else {
           await ref.read(participantRepositoryProvider).delete(participant.id);
-          ref.invalidate(participantsByGroupProvider(groupId));
           await fireCelebration(
             ref,
             CelebrationKind.personLeft,
@@ -2595,8 +2965,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       await ref
           .read(groupMemberRepositoryProvider)
           .mergeParticipantWithMember(groupId, participant.id, chosen.id);
-      ref.invalidate(participantsByGroupProvider(groupId));
-      ref.invalidate(membersByGroupProvider(groupId));
+      if (!ref.read(effectiveLocalOnlyProvider)) {
+        await ref.read(dataSyncServiceProvider.notifier).syncNow();
+      }
       if (context.mounted) {
         context.showSuccess('merge_with_user_success'.tr());
       }
@@ -2644,7 +3015,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
         await ref
             .read(groupMemberRepositoryProvider)
             .updateRole(groupId, member.id, role);
-        ref.invalidate(membersByGroupProvider(groupId));
+        if (!ref.read(effectiveLocalOnlyProvider)) {
+          await ref.read(dataSyncServiceProvider.notifier).syncNow();
+        }
       } catch (e, st) {
         Log.warning('Change role failed', error: e, stackTrace: st);
         if (context.mounted) {
@@ -2663,9 +3036,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
       await ref
           .read(groupMemberRepositoryProvider)
           .transferOwnership(groupId, memberId);
-      ref.invalidate(futureGroupProvider(groupId));
-      ref.invalidate(membersByGroupProvider(groupId));
-      ref.invalidate(myRoleInGroupProvider(groupId));
+      if (!ref.read(effectiveLocalOnlyProvider)) {
+        await ref.read(dataSyncServiceProvider.notifier).syncNow();
+      }
       if (context.mounted) {
         context.showSuccess('ownership_transferred'.tr());
       }
@@ -2711,11 +3084,11 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
         await ref
             .read(groupMemberRepositoryProvider)
             .kickMember(groupId, member.id);
-        // Reload the local database after the mutation so the UI refreshes.
+        // Sync so local DB gets updated (RPC only changes server); then invalidate so UI refreshes.
+        if (!ref.read(effectiveLocalOnlyProvider)) {
+          await ref.read(dataSyncServiceProvider.notifier).syncNow();
+        }
         if (!context.mounted) return;
-        ref.invalidate(membersByGroupProvider(groupId));
-        ref.invalidate(participantsByGroupProvider(groupId));
-        ref.invalidate(activeParticipantsByGroupProvider(groupId));
         if (participantId != null) {
           await fireCelebration(
             ref,
@@ -2800,12 +3173,12 @@ class _DateHeaderWithToolsState extends State<_DateHeaderWithTools> {
         children: [
           Align(alignment: AlignmentDirectional.centerEnd, child: tools),
           const SizedBox(height: 10),
-          GroupSectionHeader(label: widget.dateLabel),
+          SafaehSectionHeader(label: widget.dateLabel),
         ],
       );
     }
 
-    return GroupSectionHeader(label: widget.dateLabel, trailing: tools);
+    return SafaehSectionHeader(label: widget.dateLabel, trailing: tools);
   }
 }
 
@@ -2876,7 +3249,7 @@ class _PeoplePersonCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserText(
+                SafaehUserText(
                   name,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -2955,6 +3328,15 @@ Future<void> _showAddParticipant(
   if (name != null &&
       FormValidators.participantName(name) == null &&
       context.mounted) {
+    if (!await confirmPlusGatedMutation(
+      context,
+      ref,
+      action: PlusGateAction.addPerson,
+      groupId: groupId,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
     // Defer create to the next frame so the sheet overlay is fully disposed
     // before any provider/stream updates. Otherwise Flutter can hit
     // _dependents.isEmpty when the Directionality is deactivated while the

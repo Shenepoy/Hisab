@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
-
-import '../../../core/theme/accent_style.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:safaeh/safaeh.dart';
 
 /// Summary card for my/total expenses in the expenses tab.
 ///
@@ -47,9 +46,9 @@ class ExpenseSummaryCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-      decoration: AccentSurfaces.panel(
+      decoration: SafaehAccentSurfaces.panel(
         colorScheme,
-        subtle: context.subtleAccents,
+        subtle: context.safaehSubtleAccents,
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

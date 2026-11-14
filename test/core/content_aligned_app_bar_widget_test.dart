@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab/core/layout/content_aligned_app_bar.dart';
 import 'package:hisab/core/layout/layout_breakpoints.dart';
@@ -196,7 +196,7 @@ void main() {
                 child: Scaffold(
                   appBar: ContentAlignedAppBar(
                     contentAreaWidth: contentAreaWidth,
-                    leading: Icon(Icons.storage),
+                    leading: Icon(Icons.cloud),
                     title: Text('حساب', key: titleKey),
                     actions: [
                       Icon(Icons.view_list),

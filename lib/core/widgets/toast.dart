@@ -1,11 +1,10 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:safaeh/safaeh.dart';
 
 import '../utils/error_report_helper.dart';
 import '../utils/user_text.dart';
-import 'user_text.dart';
 
 /// Max graphemes to show in error toast title.
 const int _errorToastMessageMaxGraphemes = 120;
@@ -39,14 +38,14 @@ extension ToastContext on BuildContext {
     );
   }
 
-  /// Shows an error toast with share and copy-diagnostics actions.
-  /// Use when the user should be able to preserve or share the error locally.
+  /// Shows an error toast with Share and Report issue actions.
+  /// Use when the user should be able to share or report the error.
   void showErrorWithActions(
     String message, {
     String? details,
     StackTrace? stackTrace,
 
-    /// Short English diagnostic line (e.g. same as [Log.warning] text).
+    /// Short English line for GitHub / share (e.g. same as [Log.warning] text).
     String? summaryEnglish,
     Duration? duration,
   }) {
@@ -69,7 +68,7 @@ extension ToastContext on BuildContext {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              UserText(
+              SafaehUserText(
                 displayMessage,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onErrorContainer,
@@ -106,7 +105,7 @@ extension ToastContext on BuildContext {
                     onPressed: () async {
                       dismiss();
                       try {
-                        await copyErrorReportToClipboard(
+                        await openErrorReportGitHubIssue(
                           surfaceContext,
                           message: message,
                           details: details,
@@ -147,41 +146,12 @@ extension ToastContext on BuildContext {
     Duration? duration,
   }) {
     if (!mounted) return;
-    showSafaehCustomFeedback(
+    showSafaehFeedbackWithAction(
+      message,
+      actionLabel: actionLabel,
+      onAction: onAction,
       duration: duration ?? const Duration(seconds: 8),
-      builder: (context, dismiss) {
-        final theme = Theme.of(context);
-        final colorScheme = theme.colorScheme;
-        return SafaehFeedbackSurface(
-          type: SafaehFeedbackType.info,
-          icon: Icons.screenshot_outlined,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              UserText(
-                message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton(
-                  onPressed: () {
-                    dismiss();
-                    onAction();
-                  },
-                  child: Text(actionLabel),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      icon: Icons.screenshot_outlined,
     );
   }
 
@@ -204,7 +174,7 @@ extension ToastContext on BuildContext {
     );
   }
 
-  /// Dismisses all visible toasts. Use before showing a replacement status.
+  /// Dismisses all visible toasts. Use before showing a replacement (e.g. sync status).
   void dismissAllToasts() {
     dismissSafaehFeedbacks();
   }

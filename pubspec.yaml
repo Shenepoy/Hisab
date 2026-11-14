@@ -1,12 +1,14 @@
 name: hisab
 description: "Group expense splitting and settle-up app."
 publish_to: 'none'
-version: 0.7.32+103
+version: 0.8.1+107
 
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
 
 dependencies:
+  material_ui: ^1.11.0
   flutter:
     sdk: flutter
 
@@ -26,19 +28,29 @@ dependencies:
   # Stay on 10.x: 11 drops v9 cipher data unless users first ran a 10.x build.
   flutter_secure_storage: ^10.3.2
 
+  # Private cloud contract and implementation composed into this application.
+  hisab_backend:
+    path: packages/hisab_backend
+  hisab_cloud:
+    path: packages/hisab_cloud
   # Local database
   powersync: ^2.4.0
+  sqlite_async: ^0.14.5
   path_provider: ^2.1.6
   path: ^1.9.1
   uuid: ^4.6.0
+  device_info_plus: ^13.2.0
 
   # Collections & utilities
   collection: ^1.19.1
 
   # UI & animations
-  flex_color_scheme: ^8.4.0
-  flex_color_picker: ^3.8.0
-  custom_sliding_segmented_control: ^1.8.5
+  flex_color_scheme: ^9.0.0
+  flex_color_picker: ^4.0.0
+  google_fonts: ^9.0.0
+  # Brand marks (Google/GitHub/Apple/X) that must stay crisp at any density.
+  flutter_svg: ^2.3.0
+  custom_sliding_segmented_control: ^2.0.0
   fl_chart: ^1.2.0
   flame: ^1.38.2
 
@@ -50,43 +62,66 @@ dependencies:
   image_picker: ^1.2.3
   image_picker_android: ^0.8.13+23
   image_picker_platform_interface: ^2.11.1
+  google_mlkit_genai_prompt: ^0.3.1
   flutter_image_compress: ^2.5.1
 
   # Logging
-  flutter_logging_service:
-    git:
-      url: https://github.com/Zyzto/siglat.git
-      ref: v0.2.2
+  flutter_logging_service: ^1.0.0
 
-  # Settings (theme, formatting, and scanner preferences)
-  flutter_settings_framework:
-    git:
-      url: https://github.com/Zyzto/edadat.git
-      ref: v0.8.0
-  # Safaeh is also pulled by Edadat; pin the same release directly because the
-  # app uses its shared shell widgets throughout the UI.
-  safaeh:
-    git:
-      url: https://github.com/Zyzto/Safaeh.git
-      ref: v0.2.5
+  # Settings (theme + "Local Only" toggle)
+  flutter_settings_framework: ^1.0.0
+  # Migrate these UI packages together: they share standalone Material types.
+  safaeh: ^1.1.1
+
 
   # About (version, licenses)
   package_info_plus: ^10.2.1
 
+  # App update (store lookup + Play/StoreKit + GitHub APK checksums)
+  upgrader: ^13.7.0
+  in_app_update_flutter: ^3.0.0
+  version: ^3.0.2
+  crypto: ^3.0.6
+
   # Backup (file picker for export/import + full zip packages)
   file_picker: ^12.2.0
   archive: ^4.2.0
+  # Log handling and telemetry
+  http: ^1.6.0
+  posthog_flutter: ^5.24.0
+  url_launcher: ^6.3.2
+  flutter_map: ^8.3.2
+  latlong2: ^0.9.1
+  geolocator: ^13.0.4
+  geocoding: ^3.0.0
+  pretty_qr_code: ^3.6.0
+  # 7.4.4 fixes Dart 3.14 web interop and supports disabled built-in Kotlin.
+  mobile_scanner: 7.4.4
+  connectivity_plus: ^7.3.1
+  app_links: ^7.2.1
   currency_picker: ^2.0.22
+
+  # Push notifications
+  firebase_core: ^4.14.0
+  firebase_messaging: ^16.6.0
+  flutter_local_notifications: ^22.3.0
 
   # Permissions
   permission_handler: ^13.0.2
 
+  # Interactive feedback with annotated screenshots
+  feedback: ^3.2.0
   clipboard: ^3.0.14
   share_plus: ^13.3.0
   web: ^1.1.1
+  # OS screenshot detection (iOS + Android 14+); detection only, never prevention
+  ss_preventer: ^0.1.2
 
   # AI-agent E2E (debug only via MarionetteBinding)
   marionette_flutter: ^0.6.0
+  # In-app debug MCP (started only in kDebugMode; see lib/core/debug/dev_mcp)
+  mcp_dart: ^2.4.2
+  supabase_flutter: ^2.10.4
 
 dev_dependencies:
   flutter_test:
@@ -104,14 +139,6 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
   marionette_mcp: ^0.6.0
 
-dependency_overrides:
-  # Edadat 0.8.0 uses the hosted Safaeh constraint for pub.dev publishing;
-  # the app consumes the newer tagged Safaeh release until it is published.
-  safaeh:
-    git:
-      url: https://github.com/Zyzto/Safaeh.git
-      ref: v0.2.5
-
 flutter_launcher_icons:
   android: true
   ios: true
@@ -125,8 +152,10 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/fonts/
     - assets/Hisab.png
     - assets/translations/
+    - assets/icons/
     - assets/images/parallax/
     - assets/tessdata/eng.traineddata
     - assets/tessdata/ara.traineddata

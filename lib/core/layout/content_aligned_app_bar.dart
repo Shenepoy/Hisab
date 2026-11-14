@@ -1,13 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:safaeh/safaeh.dart';
 
-import 'layout_breakpoints.dart';
+/// Compatibility alias for [SafaehContentAlignedPage].
+class ContentAlignedPage extends SafaehContentAlignedPage {
+  const ContentAlignedPage({super.key, required super.builder});
+}
 
-/// An app bar that places [title] in the same horizontal band as body content
-/// wrapped in [ConstrainedContent], so the title aligns with the content below.
-///
-/// Wrap the scaffold in [LayoutBuilder] and pass [LayoutBuilder]'s
-/// `constraints.maxWidth` as [contentAreaWidth] so the band matches the body.
+/// Compatibility wrapper over [SafaehContentAlignedAppBar.forContentArea].
 class ContentAlignedAppBar extends StatelessWidget
     implements PreferredSizeWidget {
   const ContentAlignedAppBar({
@@ -22,17 +21,9 @@ class ContentAlignedAppBar extends StatelessWidget
 
   final double contentAreaWidth;
   final Widget? leading;
-
-  /// Horizontal space reserved for [leading] when computing title insets.
-  /// Defaults to [kToolbarHeight] when [leading] is non-null.
   final double? leadingWidth;
-
   final Widget title;
   final List<Widget>? actions;
-
-  /// When true (default), the title is centered in the content band with
-  /// symmetric insets. When false, the title is start-aligned (LTR/RTL) and
-  /// can use the full space between leading and actions before truncating.
   final bool centerTitle;
 
   @override
@@ -40,14 +31,9 @@ class ContentAlignedAppBar extends StatelessWidget
 
   @override
   Widget build(BuildContext context) {
-    final (leftOffset, bandWidth) = LayoutBreakpoints.contentBandMetrics(
+    return SafaehContentAlignedAppBar.forContentArea(
       context,
-      contentAreaWidth,
-    );
-
-    return SafaehContentAlignedAppBar(
-      leftOffset: leftOffset,
-      bandWidth: bandWidth,
+      contentAreaWidth: contentAreaWidth,
       leading: leading,
       leadingWidth: leadingWidth,
       title: title,

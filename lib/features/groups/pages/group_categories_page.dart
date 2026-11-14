@@ -1,8 +1,8 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/navigation/nav_back.dart';
@@ -13,10 +13,13 @@ import '../../../core/utils/form_validators.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../../expenses/category_icons.dart';
 import '../../expenses/widgets/tag_style_fields.dart';
+
+import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+
+import '../providers/group_member_provider.dart';
 import '../providers/groups_provider.dart';
 
 /// Manage custom expense categories for a group (rename / re-icon / delete).
@@ -44,8 +47,12 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
     });
   }
 
-  bool _canEdit(Group? group) {
-    return group != null;
+  bool _canEdit(Group? group, GroupRole? myRole) {
+    if (group == null) return false;
+    final localOnly = ref.read(effectiveLocalOnlyProvider);
+    final isOwnerOrAdmin =
+        localOnly || myRole == GroupRole.owner || myRole == GroupRole.admin;
+    return isOwnerOrAdmin || group.allowMemberChangeSettings;
   }
 
   Future<void> _editTag(ExpenseTag tag) async {
@@ -83,7 +90,6 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
             ),
           );
       if (mounted) {
-        ref.invalidate(tagsByGroupProvider(widget.groupId));
         context.showSuccess('done'.tr());
       }
     } catch (_) {
@@ -115,8 +121,6 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
       }
       await ref.read(tagRepositoryProvider).delete(tag.id);
       if (mounted) {
-        ref.invalidate(tagsByGroupProvider(widget.groupId));
-        ref.invalidate(expensesByGroupProvider(widget.groupId));
         context.showSuccess('done'.tr());
       }
     } catch (_) {
@@ -151,7 +155,6 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
           .read(tagRepositoryProvider)
           .create(widget.groupId, label, iconName, colorHex: colorHex);
       if (mounted) {
-        ref.invalidate(tagsByGroupProvider(widget.groupId));
         context.showSuccess('done'.tr());
       }
     } catch (_) {
@@ -164,6 +167,10 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
     final groupAsync = ref.watch(futureGroupProvider(widget.groupId));
     final tagsAsync = ref.watch(tagsByGroupProvider(widget.groupId));
     final expensesAsync = ref.watch(expensesByGroupProvider(widget.groupId));
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
+    final myRoleAsync = localOnly
+        ? const AsyncValue<GroupRole?>.data(null)
+        : ref.watch(myRoleInGroupProvider(widget.groupId));
     final settingsPath = RoutePaths.groupSettings(widget.groupId);
     final canPop = routerCanPop(context);
 
@@ -175,7 +182,8 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
       child: LayoutBuilder(
         builder: (context, layoutConstraints) {
           return Scaffold(
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               title: Text('manage_categories'.tr()),
               leading: IconButton(
@@ -185,7 +193,8 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
             ),
             floatingActionButton: groupAsync.maybeWhen(
               data: (group) {
-                if (!_canEdit(group)) return null;
+                final myRole = myRoleAsync.asData?.value;
+                if (!_canEdit(group, myRole)) return null;
                 return FloatingActionButton.extended(
                   onPressed: _createTag,
                   icon: const Icon(Icons.add),
@@ -204,7 +213,8 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
                 ),
               ),
               data: (group) {
-                final canEdit = _canEdit(group);
+                final myRole = myRoleAsync.asData?.value;
+                final canEdit = _canEdit(group, myRole);
                 if (!canEdit) {
                   return Center(
                     child: ErrorContentWidget(
@@ -214,7 +224,8 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
                     ),
                   );
                 }
-                return ConstrainedContent(
+                return SafaehContentBand(
+                  railAware: true,
                   child: tagsAsync.when(
                     loading: () =>
                         const Center(child: CircularProgressIndicator()),
@@ -267,14 +278,15 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            tileColor: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHighest,
-                            leading: CircleAvatar(
+                            tileColor: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            leading: SafaehGlyphAvatar(
+                              icon: icon,
                               backgroundColor: chrome.container,
-                              child: Icon(icon, color: chrome.onContainer),
+                              foregroundColor: chrome.onContainer,
                             ),
-                            title: UserText(tag.label),
+                            title: SafaehUserText(tag.label),
                             subtitle: Text(
                               'tag_usage_count'.tr(
                                 namedArgs: {'count': '$count'},
@@ -380,9 +392,7 @@ class _EditTagSheetState extends State<_EditTagSheet> {
   @override
   Widget build(BuildContext context) {
     final ctx = widget.sheetContext;
-    final isCreate = widget.initialLabel.isEmpty;
     return TagEditorSheetShell(
-      title: (isCreate ? 'create_new_tag' : 'edit_tag').tr(),
       nameField: TextField(
         controller: _nameController,
         decoration: InputDecoration(

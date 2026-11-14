@@ -1,19 +1,26 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/navigation/nav_back.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../../../core/receipt/receipt_image_view.dart';
 import '../../../core/services/household_service.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
+import '../../../core/widgets/map/expense_location_picker_page.dart';
+import '../../../core/widgets/map/expense_map_preview.dart';
+import '../../../core/widgets/map/open_in_maps.dart';
+import '../../../core/widgets/toast.dart';
 import '../../../core/widgets/participant_avatar.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/expense_display_title.dart';
 import '../../../core/widgets/missing_route_page.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../../groups/providers/groups_provider.dart';
 import '../category_icons.dart';
@@ -32,22 +39,22 @@ class ExpenseDetailBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Prefer the group list stream so PageView neighbors share one DB watch
-    // instead of N× watchById polls (especially costly on web).
+    // instead of N× watchById polls (especially costly on web). Fall back to
+    // watchById when the list is loading or misses this id — a list↔group
+    // remount can emit a settled list before the row is visible again.
     final expensesAsync = ref.watch(expensesByGroupProvider(groupId));
-    final AsyncValue<Expense?> expenseAsync;
+    Expense? found;
     if (expensesAsync.hasValue) {
-      final list = expensesAsync.requireValue;
-      Expense? found;
-      for (final e in list) {
+      for (final e in expensesAsync.requireValue) {
         if (e.id == expenseId) {
           found = e;
           break;
         }
       }
-      expenseAsync = AsyncValue.data(found);
-    } else {
-      expenseAsync = ref.watch(futureExpenseProvider(expenseId));
     }
+    final AsyncValue<Expense?> expenseAsync = found != null
+        ? AsyncValue.data(found)
+        : ref.watch(futureExpenseProvider(expenseId));
     final participantsAsync = ref.watch(participantsByGroupProvider(groupId));
     final groupAsync = ref.watch(futureGroupProvider(groupId));
     final tagsAsync = ref.watch(tagsByGroupProvider(groupId));
@@ -97,6 +104,7 @@ class ExpenseDetailBody extends ConsumerWidget {
                 : expense.currencyCode;
             final isTransfer =
                 expense.transactionType == TransactionType.transfer;
+            final paymentSnapshot = expense.paymentDestinationSnapshot;
             final householdSnapshot = HouseholdSplitSnapshot.fromJsonString(
               expense.householdSplitSnapshotJson,
             );
@@ -131,9 +139,6 @@ class ExpenseDetailBody extends ConsumerWidget {
                           (share) =>
                               share.directUnitCount > 1 || share.hasChildren,
                         )));
-            final isSparse =
-                !hasDescription && !hasLineItems && !showPeopleSections;
-
             final header = ExpenseDetailBodyHeader(
               expense: expense,
               use24HourFormat: ref.watch(use24HourFormatProvider),
@@ -153,12 +158,21 @@ class ExpenseDetailBody extends ConsumerWidget {
                 const SizedBox(height: 20),
                 _DetailSection(
                   label: 'expense_description'.tr(),
-                  child: UserText(
+                  child: SafaehUserText(
                     expense.description!.trim(),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyMedium?.copyWith(height: 1.45),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(height: 1.45),
                   ),
+                ),
+              ],
+              if (expense.location != null) ...[
+                const SizedBox(height: 20),
+                _DetailSection(
+                  label: 'expense_location'.tr(),
+                  trailing: _ExpenseLocationActions(
+                    location: expense.location!,
+                  ),
+                  child: _ExpenseLocationDetail(location: expense.location!),
                 ),
               ],
               if (hasLineItems) ...[
@@ -171,9 +185,8 @@ class ExpenseDetailBody extends ConsumerWidget {
                         if (i > 0)
                           Divider(
                             height: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.outlineVariant.withValues(alpha: 0.5),
+                            color: Theme.of(context).colorScheme.outlineVariant
+                                .withValues(alpha: 0.5),
                           ),
                         _LineItemRow(
                           description:
@@ -196,7 +209,7 @@ class ExpenseDetailBody extends ConsumerWidget {
               ],
               if (showPeopleSections) ...[
                 const SizedBox(height: 20),
-                _SectionLabel(label: _payerSectionLabel(expense)),
+                SafaehSectionHeader(label: _payerSectionLabel(expense)),
                 const SizedBox(height: 10),
                 _PersonCard(
                   name:
@@ -233,25 +246,24 @@ class ExpenseDetailBody extends ConsumerWidget {
                   ),
                 ],
               ],
+              if (isTransfer && paymentSnapshot != null) ...[
+                const SizedBox(height: 20),
+                _DetailSection(
+                  label: 'payment_destination_recorded'.tr(),
+                  child: Text(
+                    [
+                          paymentSnapshot.label,
+                          paymentSnapshot.provider,
+                          paymentSnapshot.maskedIdentifier,
+                        ]
+                        .whereType<String>()
+                        .where((value) => value.isNotEmpty)
+                        .join(' · '),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
             ];
-
-            if (isSparse) {
-              // Center short personal details so the page doesn't feel empty.
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight - 36,
-                      ),
-                      child: Center(child: header),
-                    ),
-                  );
-                },
-              );
-            }
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -491,16 +503,10 @@ class _ShareEntry {
     if (percentLabel != null && percentLabel!.isNotEmpty) {
       labels.add(percentLabel!);
     }
-    if (householdEnabled && hasChildren) {
+    if (householdEnabled && (hasChildren || directUnitCount > 1)) {
+      final peopleCount = hasChildren ? householdTotalCount : directUnitCount;
       labels.add(
-        '${'household_total'.tr()} · ${'household_people_count'.tr(namedArgs: {'count': '$householdTotalCount'})}',
-      );
-    }
-    if (householdEnabled && directUnitCount > 1) {
-      labels.add(
-        'household_split_explanation'.tr(
-          namedArgs: {'count': '$directUnitCount'},
-        ),
+        'household_people_count'.tr(namedArgs: {'count': '$peopleCount'}),
       );
     }
     return labels.isEmpty ? null : labels.join(' · ');
@@ -537,7 +543,7 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
     final icon = iconForExpenseTag(expense.tag, customTags);
     final categoryLabel = _categoryLabel(expense.tag, customTags);
     final typeLabel = _typeLabel(expense.transactionType);
-    final subtle = context.subtleAccents;
+    final subtle = context.safaehSubtleAccents;
     // Blend against the hero panel so chip contrast matches what the eye sees.
     final headerSurface = subtle
         ? colorScheme.surfaceContainerLow
@@ -569,7 +575,7 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      decoration: AccentSurfaces.panel(
+      decoration: SafaehAccentSurfaces.panel(
         colorScheme,
         subtle: subtle,
         accentContainer: accent.container,
@@ -601,11 +607,11 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
                       child: Icon(icon, size: 24, color: tagChrome.onContainer),
                     ),
                     const SizedBox(height: 6),
-                    _MetaChip(
+                    SafaehMetaChip(
                       label: categoryLabel,
                       background: tagChrome.container,
                       foreground: tagChrome.onContainer,
-                      borderColor: tagChrome.accent,
+                      border: tagChrome.accent,
                       compact: true,
                     ),
                   ],
@@ -617,7 +623,7 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    UserText(
+                    SafaehUserText(
                       expenseDisplayTitle(
                         expense,
                         fromName: fromName,
@@ -642,14 +648,14 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
                     ),
                     if (typeLabel != null) ...[
                       const SizedBox(height: 8),
-                      _MetaChip(
+                      SafaehMetaChip(
                         label: typeLabel,
                         background: typeChipBg,
                         foreground: readableOnBackground(
                           accent.color,
                           typeChipBg,
                         ),
-                        borderColor: accent.color,
+                        border: accent.color,
                         compact: true,
                       ),
                     ],
@@ -817,44 +823,26 @@ class _SplitSectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final title = isTransfer ? 'to'.tr() : 'split'.tr();
     final typeLabel = isTransfer ? null : _splitTypeLabel(splitType);
-    return Row(
-      children: [
-        Container(
-          width: 3,
-          height: 14,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        if (typeLabel != null) ...[
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer.withValues(
-                alpha: 0.65,
+    return SafaehSectionHeader(
+      label: title,
+      trailing: typeLabel == null
+          ? null
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer.withValues(
+                  alpha: 0.65,
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              typeLabel,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer,
-                fontWeight: FontWeight.w600,
+              child: Text(
+                typeLabel,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-        ],
-      ],
     );
   }
 
@@ -870,66 +858,16 @@ class _SplitSectionHeader extends StatelessWidget {
   }
 }
 
-class _MetaChip extends StatelessWidget {
-  final String label;
-  final IconData? icon;
-  final Color background;
-  final Color foreground;
-  final Color borderColor;
-  final bool compact;
-
-  const _MetaChip({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.borderColor,
-    this.icon,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 12,
-        vertical: compact ? 5 : 7,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: compact ? 14 : 15, color: foreground),
-            SizedBox(width: compact ? 5 : 6),
-          ],
-          UserText(
-            label,
-            style:
-                (compact
-                        ? theme.textTheme.labelMedium
-                        : theme.textTheme.labelLarge)
-                    ?.copyWith(
-                      color: foreground,
-                      fontWeight: FontWeight.w700,
-                      height: 1.1,
-                    ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DetailSection extends StatelessWidget {
   final String label;
+  final Widget? trailing;
   final Widget child;
 
-  const _DetailSection({required this.label, required this.child});
+  const _DetailSection({
+    required this.label,
+    this.trailing,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -947,7 +885,7 @@ class _DetailSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SectionLabel(label: label),
+          SafaehSectionHeader(label: label, trailing: trailing),
           const SizedBox(height: 10),
           child,
         ],
@@ -974,46 +912,12 @@ class _LineItemRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: UserText(description, style: theme.textTheme.bodyMedium),
+          child: SafaehUserText(description, style: theme.textTheme.bodyMedium),
         ),
         const SizedBox(width: 12),
         Text(
           CurrencyFormatter.formatCents(amountCents, currencyCode),
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String label;
-
-  const _SectionLabel({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Container(
-          width: 3,
-          height: 14,
-          decoration: BoxDecoration(
-            color: AccentSurfaces.sectionBar(
-              theme.colorScheme,
-              subtle: context.subtleAccents,
-            ),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          label,
-          style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w700,
             color: theme.colorScheme.onSurface,
           ),
@@ -1060,18 +964,21 @@ class _PersonCard extends StatelessWidget {
               )
             : null);
 
-    final subtle = context.subtleAccents;
+    final subtle = context.safaehSubtleAccents;
     final showAccent = emphasized && !subtle;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
         color: showAccent
-            ? AccentSurfaces.emphasizedFill(colorScheme, subtle: false)
+            ? SafaehAccentSurfaces.emphasizedFill(colorScheme, subtle: false)
             : colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: showAccent
-              ? AccentSurfaces.emphasizedBorder(colorScheme, subtle: false)
+              ? SafaehAccentSurfaces.emphasizedBorder(
+                  colorScheme,
+                  subtle: false,
+                )
               : colorScheme.outlineVariant.withValues(alpha: 0.45),
         ),
       ),
@@ -1092,7 +999,7 @@ class _PersonCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserText(
+                SafaehUserText(
                   name,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -1128,6 +1035,87 @@ class _PersonCard extends StatelessWidget {
           ?trailing,
         ],
       ),
+    );
+  }
+}
+
+class _ExpenseLocationActions extends StatelessWidget {
+  final ExpenseLocation location;
+
+  const _ExpenseLocationActions({required this.location});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          onPressed: () => openInExternalMaps(
+            latitude: location.latitude,
+            longitude: location.longitude,
+            label: location.label,
+          ),
+          tooltip: 'expense_location_open_in_maps'.tr(),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          icon: const Icon(Icons.map_outlined, size: 20),
+        ),
+        IconButton(
+          onPressed: () async {
+            await Clipboard.setData(
+              ClipboardData(
+                text: ExpenseLocation.formatCoordinates(
+                  location.latitude,
+                  location.longitude,
+                ),
+              ),
+            );
+            if (context.mounted) {
+              context.showToast('expense_location_copied'.tr());
+            }
+          },
+          tooltip: 'expense_location_copy_coordinates'.tr(),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          icon: const Icon(Icons.copy_outlined, size: 20),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExpenseLocationDetail extends StatelessWidget {
+  final ExpenseLocation location;
+
+  const _ExpenseLocationDetail({required this.location});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExpenseMapPreview(
+          location: location,
+          height: 160,
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ExpenseLocationPickerPage(
+                  initial: location,
+                  readOnly: true,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        SafaehUserText(
+          location.label,
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ],
     );
   }
 }

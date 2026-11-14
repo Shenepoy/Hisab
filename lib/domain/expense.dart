@@ -1,4 +1,6 @@
+import 'expense_location.dart';
 import 'receipt_line_item.dart';
+import 'payment_destination.dart';
 import 'split_type.dart';
 import 'transaction_type.dart';
 
@@ -45,6 +47,12 @@ class Expense {
   final TransactionType transactionType;
   final String? toParticipantId;
 
+  /// Optional payment destination selected when recording a transfer.
+  /// The snapshot is intentionally safe to display in group history and never
+  /// contains the destination's full bank, wallet, or link details.
+  final String? paymentDestinationId;
+  final PaymentDestinationSnapshot? paymentDestinationSnapshot;
+
   /// Optional category/tag (preset key or custom label). Used for display and filtering.
   final String? tag;
 
@@ -56,6 +64,9 @@ class Expense {
 
   /// Optional ordered list of attached image URLs (or paths). When non-null, [imagePath] is the first element.
   final List<String>? imagePaths;
+
+  /// Optional captured location (device GPS, scanner, or map pick).
+  final ExpenseLocation? location;
 
   const Expense({
     required this.id,
@@ -75,10 +86,13 @@ class Expense {
     required this.updatedAt,
     this.transactionType = TransactionType.expense,
     this.toParticipantId,
+    this.paymentDestinationId,
+    this.paymentDestinationSnapshot,
     this.tag,
     this.lineItems,
     this.imagePath,
     this.imagePaths,
+    this.location,
   });
 
   /// True when [tag] is null or empty (treat as uncategorized).
@@ -117,11 +131,16 @@ class Expense {
     DateTime? updatedAt,
     TransactionType? transactionType,
     String? toParticipantId,
+    String? paymentDestinationId,
+    PaymentDestinationSnapshot? paymentDestinationSnapshot,
+    bool clearPaymentDestination = false,
     String? tag,
     bool clearTag = false,
     List<ReceiptLineItem>? lineItems,
     String? imagePath,
     List<String>? imagePaths,
+    ExpenseLocation? location,
+    bool clearLocation = false,
   }) {
     return Expense(
       id: id ?? this.id,
@@ -142,10 +161,17 @@ class Expense {
       updatedAt: updatedAt ?? this.updatedAt,
       transactionType: transactionType ?? this.transactionType,
       toParticipantId: toParticipantId ?? this.toParticipantId,
+      paymentDestinationId: clearPaymentDestination
+          ? null
+          : (paymentDestinationId ?? this.paymentDestinationId),
+      paymentDestinationSnapshot: clearPaymentDestination
+          ? null
+          : (paymentDestinationSnapshot ?? this.paymentDestinationSnapshot),
       tag: clearTag ? null : (tag ?? this.tag),
       lineItems: lineItems ?? this.lineItems,
       imagePath: imagePath ?? this.imagePath,
       imagePaths: imagePaths ?? this.imagePaths,
+      location: clearLocation ? null : (location ?? this.location),
     );
   }
 }

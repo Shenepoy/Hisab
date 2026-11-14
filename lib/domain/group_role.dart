@@ -1,11 +1,12 @@
-/// Legacy role values retained for displaying older local records.
+/// Role of a user in a group.
 enum GroupRole {
   owner,
   admin,
   member;
 
-  static GroupRole? fromString(String? value) {
-    switch (value) {
+  static GroupRole? fromString(String? s) {
+    if (s == null) return null;
+    switch (s) {
       case 'owner':
         return GroupRole.owner;
       case 'admin':
@@ -13,7 +14,7 @@ enum GroupRole {
       case 'member':
         return GroupRole.member;
       default:
-        return null;
+        return GroupRole.member;
     }
   }
 }

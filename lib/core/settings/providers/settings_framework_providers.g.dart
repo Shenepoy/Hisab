@@ -106,6 +106,93 @@ final class OnboardingCompletedProvider
 String _$onboardingCompletedHash() =>
     r'2b1c03b667c5c731cecfaf7616d08e1f6d4be699';
 
+@ProviderFor(localOnly)
+final localOnlyProvider = LocalOnlyProvider._();
+
+final class LocalOnlyProvider extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  LocalOnlyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'localOnlyProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$localOnlyHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return localOnly(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$localOnlyHash() => r'593d279a7cb81d4a3cdd1104e8ea7439ced5990c';
+
+/// When true, app uses only local storage. When config is missing, effectively true.
+
+@ProviderFor(effectiveLocalOnly)
+final effectiveLocalOnlyProvider = EffectiveLocalOnlyProvider._();
+
+/// When true, app uses only local storage. When config is missing, effectively true.
+
+final class EffectiveLocalOnlyProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// When true, app uses only local storage. When config is missing, effectively true.
+  EffectiveLocalOnlyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'effectiveLocalOnlyProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$effectiveLocalOnlyHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return effectiveLocalOnly(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$effectiveLocalOnlyHash() =>
+    r'1375fdc2ef0989d42ff842cb9bbdf3be9438ac50';
+
 @ProviderFor(receiptScanMode)
 final receiptScanModeProvider = ReceiptScanModeProvider._();
 
@@ -145,7 +232,130 @@ final class ReceiptScanModeProvider
   }
 }
 
-String _$receiptScanModeHash() => r'43edc85ee06d9173e99835f469372ef630fc1235';
+String _$receiptScanModeHash() => r'6a3c82d9b558dee8e59728e627f4c2866b2a8eb6';
+
+@ProviderFor(receiptAiProvider)
+final receiptAiProviderProvider = ReceiptAiProviderProvider._();
+
+final class ReceiptAiProviderProvider
+    extends $FunctionalProvider<String, String, String>
+    with $Provider<String> {
+  ReceiptAiProviderProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'receiptAiProviderProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$receiptAiProviderHash();
+
+  @$internal
+  @override
+  $ProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String create(Ref ref) {
+    return receiptAiProvider(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String>(value),
+    );
+  }
+}
+
+String _$receiptAiProviderHash() => r'54195a02ab399487e23ee11d3d520a1c34a85568';
+
+@ProviderFor(geminiApiKey)
+final geminiApiKeyProvider = GeminiApiKeyProvider._();
+
+final class GeminiApiKeyProvider
+    extends $FunctionalProvider<String, String, String>
+    with $Provider<String> {
+  GeminiApiKeyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'geminiApiKeyProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$geminiApiKeyHash();
+
+  @$internal
+  @override
+  $ProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String create(Ref ref) {
+    return geminiApiKey(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String>(value),
+    );
+  }
+}
+
+String _$geminiApiKeyHash() => r'197314ed56e2a5ea5cf8572f6bf5ac232aa63644';
+
+@ProviderFor(openaiApiKey)
+final openaiApiKeyProvider = OpenaiApiKeyProvider._();
+
+final class OpenaiApiKeyProvider
+    extends $FunctionalProvider<String, String, String>
+    with $Provider<String> {
+  OpenaiApiKeyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'openaiApiKeyProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$openaiApiKeyHash();
+
+  @$internal
+  @override
+  $ProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String create(Ref ref) {
+    return openaiApiKey(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String>(value),
+    );
+  }
+}
+
+String _$openaiApiKeyHash() => r'9e80deccbe891639df1748997134aff5cd3213a9';
 
 @ProviderFor(themeMode)
 final themeModeProvider = ThemeModeProvider._();
@@ -556,6 +766,258 @@ final class ExtraAnimationsEnabledProvider
 String _$extraAnimationsEnabledHash() =>
     r'880fb9034d62694426b915aa785b932e66f1ae89';
 
+@ProviderFor(authUserProfile)
+final authUserProfileProvider = AuthUserProfileProvider._();
+
+final class AuthUserProfileProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<AuthUserProfile?>,
+          AuthUserProfile?,
+          FutureOr<AuthUserProfile?>
+        >
+    with $FutureModifier<AuthUserProfile?>, $FutureProvider<AuthUserProfile?> {
+  AuthUserProfileProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'authUserProfileProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$authUserProfileHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<AuthUserProfile?> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<AuthUserProfile?> create(Ref ref) {
+    return authUserProfile(ref);
+  }
+}
+
+String _$authUserProfileHash() => r'62c592fd7f30df515f6cdb134ae7adc1f8ca29e2';
+
+@ProviderFor(telemetryEnabled)
+final telemetryEnabledProvider = TelemetryEnabledProvider._();
+
+final class TelemetryEnabledProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  TelemetryEnabledProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'telemetryEnabledProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$telemetryEnabledHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return telemetryEnabled(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$telemetryEnabledHash() => r'a6a0a33d9a26855661d54d6f71e68d5ec7cab33c';
+
+@ProviderFor(notificationsEnabled)
+final notificationsEnabledProvider = NotificationsEnabledProvider._();
+
+final class NotificationsEnabledProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  NotificationsEnabledProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'notificationsEnabledProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$notificationsEnabledHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return notificationsEnabled(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$notificationsEnabledHash() =>
+    r'd2accaf7ba61744fc47169cb415cc979e6fecdb7';
+
+@ProviderFor(scannerEnabled)
+final scannerEnabledProvider = ScannerEnabledProvider._();
+
+final class ScannerEnabledProvider extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  ScannerEnabledProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'scannerEnabledProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$scannerEnabledHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return scannerEnabled(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$scannerEnabledHash() => r'275d69e36d016097b5fe02669eb02426fbedb011';
+
+@ProviderFor(scannerLocationEnabled)
+final scannerLocationEnabledProvider = ScannerLocationEnabledProvider._();
+
+final class ScannerLocationEnabledProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  ScannerLocationEnabledProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'scannerLocationEnabledProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$scannerLocationEnabledHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return scannerLocationEnabled(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$scannerLocationEnabledHash() =>
+    r'6f11b845c2516f1ea5b8697515b9b942e12bef1a';
+
+/// Opt-in OS screenshot → report prompt (iOS / Android 14+).
+
+@ProviderFor(screenshotReportPromptEnabled)
+final screenshotReportPromptEnabledProvider =
+    ScreenshotReportPromptEnabledProvider._();
+
+/// Opt-in OS screenshot → report prompt (iOS / Android 14+).
+
+final class ScreenshotReportPromptEnabledProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// Opt-in OS screenshot → report prompt (iOS / Android 14+).
+  ScreenshotReportPromptEnabledProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'screenshotReportPromptEnabledProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$screenshotReportPromptEnabledHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return screenshotReportPromptEnabled(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$screenshotReportPromptEnabledHash() =>
+    r'6d019c959095652961a0588baffc5bd50c0ee91e';
+
 @ProviderFor(expenseFormFullFeatures)
 final expenseFormFullFeaturesProvider = ExpenseFormFullFeaturesProvider._();
 
@@ -640,6 +1102,48 @@ final class ExpenseFormExpandDescriptionProvider
 
 String _$expenseFormExpandDescriptionHash() =>
     r'2b242e70ccee260f787b7919362324ff72c89698';
+
+@ProviderFor(expenseFormAutoLocation)
+final expenseFormAutoLocationProvider = ExpenseFormAutoLocationProvider._();
+
+final class ExpenseFormAutoLocationProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  ExpenseFormAutoLocationProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'expenseFormAutoLocationProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$expenseFormAutoLocationHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return expenseFormAutoLocation(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$expenseFormAutoLocationHash() =>
+    r'cc0a1abb963be0266b7974d504f67044af7520e8';
 
 @ProviderFor(expenseFormExpandBillBreakdown)
 final expenseFormExpandBillBreakdownProvider =

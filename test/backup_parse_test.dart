@@ -98,7 +98,90 @@ void main() {
       expect(e.baseAmountCents, 25);
       // Remote URLs stripped on parse.
       expect(e.effectiveImageUrls, ['receipts/1.jpg']);
+      expect(e.location, isNull);
     });
+
+    test('returns data for valid v5 backup with location', () {
+      const json = '''
+      {
+        "version": 5,
+        "groups": [
+          {"id": "g1", "name": "G", "currencyCode": "SAR", "createdAt": "2025-01-01T00:00:00Z", "updatedAt": "2025-01-01T00:00:00Z"}
+        ],
+        "participants": [],
+        "expenses": [
+          {
+            "id": "e1",
+            "groupId": "g1",
+            "payerParticipantId": "p1",
+            "amountCents": 1000,
+            "currencyCode": "SAR",
+            "title": "Lunch",
+            "date": "2025-01-02T00:00:00Z",
+            "splitType": "equal",
+            "splitShares": {},
+            "createdAt": "2025-01-02T00:00:00Z",
+            "updatedAt": "2025-01-02T00:00:00Z",
+            "location": {
+              "latitude": 24.7136,
+              "longitude": 46.6753,
+              "address": "Riyadh",
+              "source": "device"
+            }
+          }
+        ],
+        "expense_tags": [],
+        "localArchivedGroupIds": []
+      }
+      ''';
+      final result = parseBackupJson(json);
+      expect(result.errorMessageKey, isNull);
+      expect(result.schemaVersion, 5);
+      final location = result.data!.expenses.first.location;
+      expect(location, isNotNull);
+      expect(location!.latitude, 24.7136);
+      expect(location.longitude, 46.6753);
+      expect(location.address, 'Riyadh');
+      expect(location.source, ExpenseLocationSource.device);
+    });
+
+    test(
+      'restores safe destination snapshots without reconnecting live IDs',
+      () {
+        const json = '''
+      {
+        "version": 4,
+        "groups": [
+          {"id":"g1","name":"Trip","currencyCode":"SAR","createdAt":"2025-01-01T00:00:00Z","updatedAt":"2025-01-01T00:00:00Z"}
+        ],
+        "participants": [],
+        "expenses": [
+          {
+            "id":"e1","groupId":"g1","payerParticipantId":"p1","amountCents":100,
+            "currencyCode":"SAR","title":"Settlement","date":"2025-01-02T00:00:00Z",
+            "splitType":"amounts","splitShares":{},"createdAt":"2025-01-02T00:00:00Z",
+            "updatedAt":"2025-01-02T00:00:00Z","transactionType":"transfer",
+            "paymentDestinationId":"old-destination",
+            "paymentDestinationSnapshot":{
+              "destinationId":"old-destination","type":"wallet","label":"Wallet",
+              "provider":"Example Pay","maskedIdentifier":"al••••23"
+            }
+          }
+        ],
+        "expense_tags": [],
+        "localArchivedGroupIds": []
+      }
+      ''';
+        final result = parseBackupJson(json);
+        expect(result.errorMessageKey, isNull);
+        final expense = result.data!.expenses.single;
+        expect(expense.paymentDestinationId, isNull);
+        expect(
+          expense.paymentDestinationSnapshot?.destinationId,
+          'old-destination',
+        );
+      },
+    );
 
     test('returns data for valid backup with personal group and budget', () {
       const json = '''
@@ -112,7 +195,8 @@ void main() {
             "createdAt": "2025-01-01T00:00:00Z",
             "updatedAt": "2025-01-01T00:00:00Z",
             "isPersonal": true,
-            "budgetAmountCents": 10000
+            "budgetAmountCents": 10000,
+            "defaultExpenseCurrencyCode": "jpy"
           }
         ],
         "participants": [],
@@ -125,6 +209,7 @@ void main() {
       expect(result.errorMessageKey, isNull);
       expect(result.data!.groups.first.isPersonal, true);
       expect(result.data!.groups.first.budgetAmountCents, 10000);
+      expect(result.data!.groups.first.defaultExpenseCurrencyCode, 'JPY');
     });
 
     test('parses household tree fields and balance reassignments', () {
@@ -148,6 +233,7 @@ void main() {
       final result = parseBackupJson(json);
       expect(result.errorMessageKey, isNull);
       expect(result.data!.groups.single.householdCountingEnabled, true);
+      expect(result.data!.groups.single.defaultExpenseCurrencyCode, isNull);
       expect(result.data!.participants[1].parentParticipantId, 'p1');
       expect(result.data!.participants.first.unnamedDependentCount, 2);
       expect(result.data!.householdReassignments.single.amountCents, 125);
@@ -237,6 +323,7 @@ void main() {
         ],
       );
       expect(csv, contains("'=CMD()"));
+      expect(csv, contains(',1.00,USD,'));
     });
 
     test('html escapes script in title', () {
@@ -280,8 +367,7 @@ void main() {
     test('round-trip backup.json and rejects zip slip', () {
       final bytes = encodeBackupZip(
         manifestJson: '{"version":2}',
-        backupJson:
-            '{"version":2,"groups":[],"participants":[],"expenses":[],"expense_tags":[]}',
+        backupJson: '{"version":2,"groups":[],"participants":[],"expenses":[],"expense_tags":[]}',
         reportHtml: '<html></html>',
         expensesCsv: 'date\n',
       );

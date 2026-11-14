@@ -1,207 +1,166 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:go_router/go_router.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/content_aligned_fab_location.dart';
-import '../../../core/widgets/app_fab.dart';
+import '../../../core/navigation/nav_back.dart';
+import '../../../core/navigation/nav_back_scope.dart';
+import '../../../core/navigation/route_paths.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../domain/scanner_pattern.dart';
+import '../domain/transaction_intent.dart';
 import '../providers/scanner_providers.dart';
 import '../utils/scanner_pattern_labels.dart';
+import '../widgets/scanner_empty_state.dart';
+import '../widgets/scanner_rule_list_scaffold.dart';
+import '../widgets/transaction_intent_icon.dart';
 
 const _uuid = Uuid();
 
+/// Global view of every template across senders.
 class ScannerPatternsPage extends ConsumerWidget {
   const ScannerPatternsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final patternsAsync = ref.watch(scannerPatternsProvider);
-
-    return LayoutBuilder(
-      builder: (context, layoutConstraints) {
-        return Scaffold(
-          floatingActionButtonLocation: ContentAlignedFabLocation.of(
-            context,
-            contentAreaWidth: layoutConstraints.maxWidth,
-          ),
-          appBar: AppBar(title: Text('scanner_patterns_title'.tr())),
-          body: ConstrainedContent(
-            child: patternsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Text(
-                  'error_with_details'.tr(namedArgs: {'details': '$e'}),
-                ),
-              ),
-              data: (patterns) => patterns.isEmpty
-                  ? _buildEmptyState(context)
-                  : _buildList(context, ref, patterns),
-            ),
-          ),
-          floatingActionButton: AppFab(
-            icon: Icons.add,
-            onPressed: () => _openEditor(context, ref, null),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.pattern,
-              size: 64,
-              color: theme.colorScheme.primary.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'scanner_no_patterns'.tr(),
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'scanner_patterns_advanced_hint'.tr(),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+    return ScannerRuleListScaffold<ScannerPattern>(
+      title: 'scanner_patterns_title'.tr(),
+      parentPath: RoutePaths.scanner,
+      currentPath: RoutePaths.scannerPatterns,
+      items: ref.watch(scannerPatternsProvider),
+      emptyState: ScannerEmptyState(
+        icon: Icons.pattern,
+        title: 'scanner_no_patterns'.tr(),
+        subtitle: 'scanner_patterns_advanced_hint'.tr(),
       ),
-    );
-  }
-
-  Widget _buildList(
-    BuildContext context,
-    WidgetRef ref,
-    List<ScannerPattern> patterns,
-  ) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: patterns.length,
-      itemBuilder: (context, index) {
-        final pattern = patterns[index];
-        return _PatternTile(
-          pattern: pattern,
-          onEdit: () => _openEditor(context, ref, pattern),
-        );
-      },
-    );
-  }
-
-  void _openEditor(
-    BuildContext context,
-    WidgetRef ref,
-    ScannerPattern? existing,
-  ) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _PatternEditorPage(existing: existing),
-      ),
+      onAdd: () => context.push(RoutePaths.scannerPatternEditor()),
+      itemBuilder: (context, pattern) =>
+          ScannerPatternTile(pattern: pattern, showSender: true),
     );
   }
 }
 
-class _PatternTile extends ConsumerWidget {
+/// One template row. Used by the global list and the sender detail page.
+class ScannerPatternTile extends ConsumerWidget {
   final ScannerPattern pattern;
-  final VoidCallback onEdit;
+  final bool showSender;
 
-  const _PatternTile({required this.pattern, required this.onEdit});
+  const ScannerPatternTile({
+    super.key,
+    required this.pattern,
+    this.showSender = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final parts = <String>[
+      pattern.intent.labelKey.tr(),
+      if (showSender)
+        pattern.isGlobal ? 'scanner_pattern_global'.tr() : pattern.senderMatch,
+      '${pattern.successCount} ${'scanner_matches'.tr()}',
+    ];
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: pattern.isBuiltIn
+      leading: SafaehGlyphAvatar(
+        icon: pattern.isGlobal ? Icons.public : Icons.edit_note,
+        backgroundColor: pattern.isGlobal
             ? theme.colorScheme.tertiaryContainer
             : theme.colorScheme.primaryContainer,
-        child: Icon(
-          pattern.isBuiltIn ? Icons.lock_outline : Icons.edit_note,
-          color: pattern.isBuiltIn
-              ? theme.colorScheme.onTertiaryContainer
-              : theme.colorScheme.onPrimaryContainer,
-        ),
+        foregroundColor: pattern.isGlobal
+            ? theme.colorScheme.onTertiaryContainer
+            : theme.colorScheme.onPrimaryContainer,
       ),
-      title: UserText(scannerPatternDisplayName(pattern.name)),
+      title: SafaehUserText(scannerPatternDisplayName(pattern.name)),
       subtitle: Text(
-        '${pattern.senderMatch}  •  ${pattern.successCount} ${'scanner_matches'.tr()}',
+        parts.join('  •  '),
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Switch.adaptive(
-            value: pattern.enabled,
-            onChanged: (v) {
-              final updated = pattern.copyWith(enabled: v);
-              ref
-                  .read(scannerRepositoryProvider)
-                  .upsertPattern(updated)
-                  .then((_) => ref.invalidate(scannerPatternsProvider));
-            },
-          ),
-          if (!pattern.isBuiltIn)
-            IconButton(
-              icon: const Icon(Icons.edit, size: 20),
-              onPressed: onEdit,
-            ),
-        ],
+      trailing: Switch.adaptive(
+        value: pattern.enabled,
+        onChanged: (v) => unawaited(_save(ref, pattern.copyWith(enabled: v))),
       ),
-      onLongPress: pattern.isBuiltIn
-          ? null
-          : () => _confirmDelete(context, ref),
+      onTap: () =>
+          context.push(RoutePaths.scannerPatternEditor(patternId: pattern.id)),
+      onLongPress: () => _showActions(context, ref),
     );
   }
 
-  void _confirmDelete(BuildContext context, WidgetRef ref) {
-    showConfirmSheet(
+  Future<void> _showActions(BuildContext context, WidgetRef ref) async {
+    final action = await showActionSheet<String>(
       context,
-      title: 'scanner_delete_pattern'.tr(),
-      content: scannerPatternDisplayName(pattern.name),
-      confirmLabel: 'delete'.tr(),
-      isDestructive: true,
+      title: scannerPatternDisplayName(pattern.name),
       centerInFullViewport: false,
-    ).then((confirmed) {
-      if (confirmed == true) {
-        ref
-            .read(scannerRepositoryProvider)
-            .deletePattern(pattern.id)
-            .then((_) => ref.invalidate(scannerPatternsProvider));
-      }
-    });
+      actions: [
+        if (showSender && !pattern.isGlobal)
+          SheetAction(
+            value: 'sender',
+            label: 'scanner_open_sender'.tr(),
+            leading: const Icon(Icons.app_shortcut),
+          ),
+        SheetAction(
+          value: 'delete',
+          label: 'delete'.tr(),
+          leading: const Icon(Icons.delete_outline),
+          destructive: true,
+        ),
+      ],
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'sender':
+        unawaited(
+          context.push(RoutePaths.scannerSenderDetail(pattern.senderMatch)),
+        );
+      case 'delete':
+        final confirmed = await showConfirmSheet(
+          context,
+          title: 'scanner_delete_pattern'.tr(),
+          content: scannerPatternDisplayName(pattern.name),
+          confirmLabel: 'delete'.tr(),
+          isDestructive: true,
+          centerInFullViewport: false,
+        );
+        if (confirmed != true) return;
+        await ref.read(scannerRepositoryProvider).deletePattern(pattern.id);
+      default:
+        return;
+    }
+  }
+
+  Future<void> _save(WidgetRef ref, ScannerPattern updated) async {
+    await ref.read(scannerRepositoryProvider).upsertPattern(updated);
   }
 }
 
-/// Editor page for creating or modifying a scanner pattern.
-class _PatternEditorPage extends ConsumerStatefulWidget {
+/// Editor page for creating or modifying a scanner template.
+class ScannerPatternEditorPage extends ConsumerStatefulWidget {
   final ScannerPattern? existing;
+  final String? initialSenderMatch;
+  final String? initialSampleText;
 
-  const _PatternEditorPage({this.existing});
+  const ScannerPatternEditorPage({
+    super.key,
+    this.existing,
+    this.initialSenderMatch,
+    this.initialSampleText,
+  });
 
   @override
-  ConsumerState<_PatternEditorPage> createState() => _PatternEditorPageState();
+  ConsumerState<ScannerPatternEditorPage> createState() =>
+      _ScannerPatternEditorPageState();
 }
 
-class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
+class _ScannerPatternEditorPageState
+    extends ConsumerState<ScannerPatternEditorPage> {
   late TextEditingController _nameCtrl;
   late TextEditingController _senderCtrl;
   late TextEditingController _amountCtrl;
@@ -211,6 +170,7 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
   late TextEditingController _dateCtrl;
   late TextEditingController _dateFormatCtrl;
   late TextEditingController _testCtrl;
+  late ScannerTransactionIntent _intent;
   String? _testResult;
 
   @override
@@ -218,14 +178,19 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
     super.initState();
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
-    _senderCtrl = TextEditingController(text: e?.senderMatch ?? '');
+    _senderCtrl = TextEditingController(
+      text: e?.senderMatch ?? widget.initialSenderMatch ?? '*',
+    );
     _amountCtrl = TextEditingController(text: e?.amountRegex ?? '');
     _currencyCtrl = TextEditingController(text: e?.currencyRegex ?? '');
     _cardCtrl = TextEditingController(text: e?.cardRegex ?? '');
     _merchantCtrl = TextEditingController(text: e?.merchantRegex ?? '');
     _dateCtrl = TextEditingController(text: e?.dateRegex ?? '');
     _dateFormatCtrl = TextEditingController(text: e?.dateFormat ?? '');
-    _testCtrl = TextEditingController();
+    _testCtrl = TextEditingController(
+      text: e?.sampleText ?? widget.initialSampleText ?? '',
+    );
+    _intent = e?.intent ?? ScannerTransactionIntent.auto;
   }
 
   @override
@@ -245,102 +210,149 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
   @override
   Widget build(BuildContext context) {
     final isNew = widget.existing == null;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          isNew ? 'scanner_new_pattern'.tr() : 'scanner_edit_pattern'.tr(),
-        ),
+    return NavBackScope(
+      parentPath: RoutePaths.scannerPatterns,
+      currentPath: RoutePaths.scannerPatternEditor(
+        patternId: widget.existing?.id,
       ),
-      body: ConstrainedContent(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _field(_nameCtrl, 'scanner_pattern_name'.tr()),
-            _field(
-              _senderCtrl,
-              'scanner_pattern_sender'.tr(),
-              hint: 'com.example.*',
+      child: SafaehContentAlignedPage(
+        builder: (context, contentAreaWidth) => Scaffold(
+          appBar: SafaehContentAlignedAppBar.forContentArea(
+            context,
+            contentAreaWidth: contentAreaWidth,
+            leading: const NavBackButton(
+              parentPath: RoutePaths.scannerPatterns,
             ),
-            _field(
-              _amountCtrl,
-              'scanner_pattern_amount'.tr(),
-              hint: r'(\d+\.\d{2})',
-              required: true,
+            title: Text(
+              isNew ? 'scanner_new_pattern'.tr() : 'scanner_edit_pattern'.tr(),
             ),
-            _field(
-              _currencyCtrl,
-              'scanner_pattern_currency'.tr(),
-              hint: r'(SAR|USD)',
-            ),
-            _field(_cardCtrl, 'scanner_pattern_card'.tr(), hint: r'\*(\d{4})'),
-            _field(
-              _merchantCtrl,
-              'scanner_pattern_merchant'.tr(),
-              hint: r'at\s+(.+?)\.',
-            ),
-            _field(
-              _dateCtrl,
-              'scanner_pattern_date'.tr(),
-              hint: r'(\d{2}/\d{2}/\d{4})',
-            ),
-            _field(
-              _dateFormatCtrl,
-              'scanner_pattern_date_format'.tr(),
-              hint: 'MM/dd/yyyy',
-            ),
-
-            const SizedBox(height: 16),
-            const Divider(),
-            const SizedBox(height: 8),
-
-            Text(
-              'scanner_test_pattern'.tr(),
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _testCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'scanner_test_paste_notification'.tr(),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _runTest,
-              icon: const Icon(Icons.play_arrow),
-              label: Text('scanner_test_run'.tr()),
-            ),
-            if (_testResult != null) ...[
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(8),
+          ),
+          body: SafaehContentBand(
+            railAware: true,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _field(_nameCtrl, 'scanner_pattern_name'.tr()),
+                _field(
+                  _senderCtrl,
+                  'scanner_pattern_sender'.tr(),
+                  hint: 'scanner_pattern_sender_hint'.tr(),
+                  helper: 'scanner_pattern_sender_helper'.tr(),
                 ),
-                child: Text(
-                  _testResult!,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                _field(
+                  _amountCtrl,
+                  'scanner_pattern_amount'.tr(),
+                  hint: 'scanner_pattern_amount_hint'.tr(),
+                  required: true,
+                ),
+                _field(
+                  _currencyCtrl,
+                  'scanner_pattern_currency'.tr(),
+                  hint: 'scanner_pattern_currency_hint'.tr(),
+                ),
+                _field(
+                  _cardCtrl,
+                  'scanner_pattern_card'.tr(),
+                  hint: 'scanner_pattern_card_hint'.tr(),
+                ),
+                _field(
+                  _merchantCtrl,
+                  'scanner_pattern_merchant'.tr(),
+                  hint: 'scanner_pattern_merchant_hint'.tr(),
+                ),
+                _field(
+                  _dateCtrl,
+                  'scanner_pattern_date'.tr(),
+                  hint: 'scanner_pattern_date_hint'.tr(),
+                ),
+                _field(
+                  _dateFormatCtrl,
+                  'scanner_pattern_date_format'.tr(),
+                  hint: 'scanner_pattern_date_format_hint'.tr(),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<ScannerTransactionIntent>(
+                  initialValue: _intent,
+                  decoration: InputDecoration(
+                    labelText: 'scanner_transaction_intent'.tr(),
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: ScannerTransactionIntent.values
+                      .map(
+                        (value) => DropdownMenuItem(
+                          value: value,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(transactionIntentIcon(value), size: 18),
+                              const SizedBox(width: 10),
+                              Flexible(child: Text(value.labelKey.tr())),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) setState(() => _intent = value);
+                  },
+                ),
+
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 8),
+
+                Text(
+                  'scanner_test_pattern'.tr(),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _testCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'scanner_test_paste_notification'.tr(),
+                    helperText: 'scanner_pattern_sample_helper'.tr(),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _runTest,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text('scanner_test_run'.tr()),
+                ),
+                if (_testResult != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _testResult!,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontFamily: 'monospace'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.save),
+                label: Text('scanner_save_pattern'.tr()),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
                 ),
               ),
-            ],
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.save),
-            label: Text('scanner_save_pattern'.tr()),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
             ),
           ),
         ),
@@ -352,6 +364,7 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
     TextEditingController ctrl,
     String label, {
     String? hint,
+    String? helper,
     bool required = false,
   }) {
     return Padding(
@@ -361,6 +374,7 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
         decoration: InputDecoration(
           labelText: required ? '$label *' : label,
           hintText: hint,
+          helperText: helper,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
@@ -400,69 +414,59 @@ class _PatternEditorPageState extends ConsumerState<_PatternEditorPage> {
       ),
     );
 
-    if (pattern.currencyRegex != null && pattern.currencyRegex!.isNotEmpty) {
-      final m = RegExp(pattern.currencyRegex!).firstMatch(text);
-      buf.writeln(
-        'scanner_test_currency'.tr(
-          namedArgs: {'value': m?.group(1) ?? notFound},
-        ),
-      );
+    void optional(String? regex, String key, {int group = 1}) {
+      if (regex == null || regex.isEmpty) return;
+      final m = RegExp(regex).firstMatch(text);
+      buf.writeln(key.tr(namedArgs: {'value': m?.group(group) ?? notFound}));
     }
-    if (pattern.cardRegex != null && pattern.cardRegex!.isNotEmpty) {
-      final m = RegExp(pattern.cardRegex!).firstMatch(text);
-      buf.writeln(
-        'scanner_test_card'.tr(namedArgs: {'value': m?.group(1) ?? notFound}),
-      );
-    }
-    if (pattern.merchantRegex != null && pattern.merchantRegex!.isNotEmpty) {
-      final m = RegExp(pattern.merchantRegex!).firstMatch(text);
-      buf.writeln(
-        'scanner_test_merchant'.tr(
-          namedArgs: {'value': m?.group(1) ?? notFound},
-        ),
-      );
-    }
-    if (pattern.dateRegex != null && pattern.dateRegex!.isNotEmpty) {
-      final m = RegExp(pattern.dateRegex!).firstMatch(text);
-      buf.writeln(
-        'scanner_test_date'.tr(namedArgs: {'value': m?.group(0) ?? notFound}),
-      );
-    }
+
+    optional(pattern.currencyRegex, 'scanner_test_currency');
+    optional(pattern.cardRegex, 'scanner_test_card');
+    optional(pattern.merchantRegex, 'scanner_test_merchant');
+    optional(pattern.dateRegex, 'scanner_test_date', group: 0);
     return buf.toString().trim();
   }
 
+  String? _clean(TextEditingController ctrl) {
+    final value = ctrl.text.trim();
+    return value.isEmpty ? null : value;
+  }
+
   ScannerPattern _buildPattern() {
+    final sender = _senderCtrl.text.trim();
     return ScannerPattern(
       id: widget.existing?.id ?? _uuid.v4(),
       name: _nameCtrl.text.trim(),
-      senderMatch: _senderCtrl.text.trim(),
+      senderMatch: sender.isEmpty ? '*' : sender,
       amountRegex: _amountCtrl.text.trim(),
-      currencyRegex: _currencyCtrl.text.trim().isEmpty
-          ? null
-          : _currencyCtrl.text.trim(),
-      cardRegex: _cardCtrl.text.trim().isEmpty ? null : _cardCtrl.text.trim(),
-      merchantRegex: _merchantCtrl.text.trim().isEmpty
-          ? null
-          : _merchantCtrl.text.trim(),
-      dateRegex: _dateCtrl.text.trim().isEmpty ? null : _dateCtrl.text.trim(),
-      dateFormat: _dateFormatCtrl.text.trim().isEmpty
-          ? null
-          : _dateFormatCtrl.text.trim(),
+      currencyRegex: _clean(_currencyCtrl),
+      cardRegex: _clean(_cardCtrl),
+      merchantRegex: _clean(_merchantCtrl),
+      dateRegex: _clean(_dateCtrl),
+      dateFormat: _clean(_dateFormatCtrl),
+      sampleText: _clean(_testCtrl),
+      intent: _intent,
+      enabled: widget.existing?.enabled ?? true,
+      successCount: widget.existing?.successCount ?? 0,
       createdAt: widget.existing?.createdAt ?? DateTime.now(),
     );
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty || _amountCtrl.text.trim().isEmpty) {
       context.showError('scanner_pattern_required_fields'.tr());
       return;
     }
+    try {
+      RegExp(_amountCtrl.text.trim());
+    } on FormatException {
+      context.showError('scanner_filter_invalid_regex'.tr());
+      return;
+    }
 
     final pattern = _buildPattern();
-    final nav = Navigator.of(context);
-    ref.read(scannerRepositoryProvider).upsertPattern(pattern).then((_) {
-      ref.invalidate(scannerPatternsProvider);
-      nav.pop();
-    });
+    await ref.read(scannerRepositoryProvider).upsertPattern(pattern);
+    if (!mounted) return;
+    popOrGo(context, RoutePaths.scannerPatterns);
   }
 }

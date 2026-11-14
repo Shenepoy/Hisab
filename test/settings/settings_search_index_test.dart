@@ -11,12 +11,12 @@ void main() {
   late SearchIndex index;
 
   setUpAll(() async {
-    final enRaw =
-        jsonDecode(await rootBundle.loadString('assets/translations/en.json'))
-            as Map;
-    final arRaw =
-        jsonDecode(await rootBundle.loadString('assets/translations/ar.json'))
-            as Map;
+    final enRaw = jsonDecode(
+      await rootBundle.loadString('assets/translations/en.json'),
+    ) as Map;
+    final arRaw = jsonDecode(
+      await rootBundle.loadString('assets/translations/ar.json'),
+    ) as Map;
     final en = enRaw.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
     final ar = arRaw.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
 
@@ -28,6 +28,17 @@ void main() {
       }),
     );
     await index.build();
+  });
+
+  test('Arabic usage-tracking synonyms find telemetry', () {
+    for (final query in ['تحليلات', 'إحصاءات']) {
+      final results = index.search(query);
+      expect(
+        results.map((r) => r.setting.key),
+        contains('telemetry_enabled'),
+        reason: query,
+      );
+    }
   });
 
   test('Arabic query finds theme while UI terms are English-indexed too', () {
@@ -54,16 +65,53 @@ void main() {
     );
   });
 
+  test('source code action is not exposed in settings', () {
+    final sourceHits = index.search('source code');
+    expect(
+      sourceHits.map((r) => r.setting.key),
+      isNot(contains('action_source_code')),
+    );
+  });
+
+  test('legacy BYO LLM settings stay hidden from search', () {
+    for (final query in [
+      'receipt_ai_endpoint',
+      'receipt_ai_api_key',
+      'gpt-4o-mini',
+      'api key',
+      'ollama',
+    ]) {
+      expect(
+        index.search(query).map((r) => r.setting.key),
+        isNot(
+          contains(
+            query == 'gpt-4o-mini'
+                ? 'receipt_ai_model'
+                : query == 'api key'
+                ? 'receipt_ai_api_key'
+                : query == 'ollama'
+                ? 'receipt_ai_endpoint'
+                : query,
+          ),
+        ),
+        reason: query,
+      );
+    }
+  });
+
   test('internal settings never appear in results', () {
     // Exact key match is indexed but filtered by visible:false.
-    final byKey = index.search('last_route_path');
-    expect(byKey.map((r) => r.setting.key), isNot(contains('last_route_path')));
-    final byPendingImage = index.search('pending_image_pick_mode');
+    final byKey = index.search('pending_invite_token');
     expect(
-      byPendingImage.map((r) => r.setting.key),
-      isNot(contains('pending_image_pick_mode')),
+      byKey.map((r) => r.setting.key),
+      isNot(contains('pending_invite_token')),
     );
-    expect(index.getTermsForSetting('last_route_path'), isNotEmpty);
+    final byOnboarding = index.search('onboarding_online_pending');
+    expect(
+      byOnboarding.map((r) => r.setting.key),
+      isNot(contains('onboarding_online_pending')),
+    );
+    expect(index.getTermsForSetting('pending_invite_token'), isNotEmpty);
   });
 
   test('home_list display is indexed but settings page filters separately', () {

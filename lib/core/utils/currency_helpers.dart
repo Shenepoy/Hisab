@@ -1,6 +1,6 @@
 import 'package:currency_picker/currency_picker.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../layout/responsive_sheet.dart';
 import '../widgets/currency_picker_list.dart';
@@ -68,6 +68,38 @@ class CurrencyHelpers {
       default:
         return 100;
     }
+  }
+
+  /// Decimal places for [currencyCode], or 2 when the code is unknown.
+  static int decimalDigitsFor(String currencyCode) =>
+      fromCode(currencyCode)?.decimalDigits ?? 2;
+
+  /// Smallest-unit factor for [currencyCode] (yen = 1, riyal = 100, dinar = 1000).
+  static int minorUnitFactor(String currencyCode) =>
+      divisorForDecimalDigits(decimalDigitsFor(currencyCode));
+
+  /// Parses a major-unit amount such as `12.50` into the currency's smallest unit.
+  ///
+  /// A trailing `.00` stays a fraction. Zero-decimal currencies (JPY, and any
+  /// code stored with 0 decimal digits) therefore keep `25.00` as 25, instead
+  /// of multiplying those zeros into the whole amount.
+  static int? parseMajorToMinor(String raw, String currencyCode) {
+    final major = double.tryParse(raw.trim());
+    if (major == null) return null;
+    return (major * minorUnitFactor(currencyCode)).round();
+  }
+
+  /// Major-unit text for an amount field, using that currency's decimal places.
+  static String formatMajorAsInput(double major, String currencyCode) {
+    final digits = decimalDigitsFor(currencyCode);
+    if (digits <= 0) return major.round().toString();
+    return major.toStringAsFixed(digits);
+  }
+
+  /// Smallest-unit amount as major-unit field text.
+  static String formatMinorAsMajorInput(int minor, String currencyCode) {
+    final major = minor / minorUnitFactor(currencyCode);
+    return formatMajorAsInput(major, currencyCode);
   }
 
   /// Show a currency picker bottom sheet with 75% max height.

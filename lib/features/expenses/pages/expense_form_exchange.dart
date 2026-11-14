@@ -6,6 +6,7 @@ mixin _ExpenseFormExchangeMixin on ConsumerState<ExpenseFormPage> {
   final _baseAmountController = TextEditingController();
   double _exchangeRate = 1.0;
   bool _fetchingRate = false;
+  int _rateFetchGeneration = 0;
 
   /// Listener for amount field; runs base-amount recalc only when it changes.
   late final VoidCallback _amountListener;
@@ -37,14 +38,37 @@ mixin _ExpenseFormExchangeMixin on ConsumerState<ExpenseFormPage> {
   }
 
   Future<void> _fetchLiveRate() async {
+    final generation = ++_rateFetchGeneration;
+    final from = _exchangeForm._currencyCode;
+    final to = _exchangeForm._groupCurrencyCode;
+    final rateTextAtStart = _exchangeRateController.text;
+    final baseTextAtStart = _baseAmountController.text;
     setState(() => _fetchingRate = true);
     try {
-      // The public build is offline-only. Keep the manual rate and do not
-      // pretend that an automatic quote is available.
-      await Future<void>.delayed(Duration.zero);
-      if (mounted) _recalcBaseAmount();
+      final service = ExchangeRateService();
+      final rate = await service.getRate(from, to);
+      if (!mounted || generation != _rateFetchGeneration) return;
+      if (_exchangeForm._currencyCode != from ||
+          _exchangeForm._groupCurrencyCode != to) {
+        return;
+      }
+      if (_exchangeRateController.text != rateTextAtStart ||
+          _baseAmountController.text != baseTextAtStart) {
+        return;
+      }
+      if (rate != null && rate > 0) {
+        setState(() {
+          _exchangeRate = rate;
+          _exchangeRateController.text = rate.toStringAsFixed(4);
+          _recalcBaseAmount();
+        });
+      }
+    } catch (e) {
+      Log.debug('Exchange rate fetch failed: $e');
     } finally {
-      if (mounted) setState(() => _fetchingRate = false);
+      if (mounted && generation == _rateFetchGeneration) {
+        setState(() => _fetchingRate = false);
+      }
     }
   }
 
@@ -72,7 +96,10 @@ mixin _ExpenseFormExchangeMixin on ConsumerState<ExpenseFormPage> {
     final amount = double.tryParse(_exchangeForm._amountController.text.trim());
     if (amount != null && amount > 0 && _exchangeRate > 0) {
       final baseAmount = amount / _exchangeRate;
-      _baseAmountController.text = baseAmount.toStringAsFixed(2);
+      _baseAmountController.text = CurrencyHelpers.formatMajorAsInput(
+        baseAmount,
+        _exchangeForm._groupCurrencyCode,
+      );
     }
   }
 

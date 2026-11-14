@@ -14,6 +14,9 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
   /// Cooperative cancel for the in-flight receipt scan.
   ReceiptScanCancelToken? _scanCancel;
 
+  /// One Nano-unavailable toast per form session.
+  bool _nanoFallbackToastShown = false;
+
   /// Android may kill the activity under the camera; recover once via retrieveLostData.
   bool _lostPickerDataChecked = false;
 
@@ -36,11 +39,13 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
     _lostPickerDataChecked = true;
     if (kIsWeb || !isAndroid) return;
     if (_expenseImages.length >= kMaxExpenseImages) {
+      clearPendingImagePick(ref);
       return;
     }
     try {
       final response = await ImagePicker().retrieveLostData();
       if (!mounted || response.isEmpty) {
+        clearPendingImagePick(ref);
         return;
       }
       final exception = response.exception;
@@ -48,6 +53,7 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
         Log.warning(
           'Lost camera/gallery data: ${exception.code} ${exception.message}',
         );
+        clearPendingImagePick(ref);
         return;
       }
       final files = <XFile>[
@@ -57,9 +63,11 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
           response.file!,
       ];
       if (files.isEmpty) {
+        clearPendingImagePick(ref);
         return;
       }
-      const scanAfter = false;
+      final scanAfter =
+          readPendingImagePickMode(ref) == PendingImagePickMode.scan;
       Log.info(
         'Recovered ${files.length} photo(s) after picker activity kill '
         '(scanAfter=$scanAfter)',
@@ -67,6 +75,7 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
       await _ingestPickedPhotos(files, scanAfter: scanAfter);
     } catch (e, stack) {
       Log.warning('retrieveLostData failed', error: e, stackTrace: stack);
+      clearPendingImagePick(ref);
     }
   }
 
@@ -76,6 +85,7 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
     required bool scanAfter,
   }) async {
     if (files.isEmpty) {
+      clearPendingImagePick(ref);
       return;
     }
     Uint8List? lastOcrBytes;
@@ -88,6 +98,16 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
         final compressed = await compressReceiptImage(forOcr);
         if (!mounted) break;
         final toAdd = compressed ?? forOcr;
+        if (!await confirmPlusGatedMutation(
+          context,
+          ref,
+          action: PlusGateAction.uploadReceipt,
+          groupId: widget.groupId,
+          receiptBytes: toAdd.length,
+        )) {
+          break;
+        }
+        if (!mounted) break;
         lastOcrBytes = forOcr;
         setState(() {
           if (_expenseImages.length < kMaxExpenseImages) {
@@ -101,6 +121,7 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
         context.showError('receipt_scan_error'.tr(args: [e.toString()]));
       }
     } finally {
+      clearPendingImagePick(ref);
     }
     if (scanAfter && lastOcrBytes != null && mounted) {
       final scanIndex = _expenseImages.length - 1;
@@ -204,6 +225,12 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
     }
     if (!hasPermission || !mounted) return;
 
+    persistLastRoutePath(ref, _photoForm._formRoutePath);
+    setPendingImagePickMode(
+      ref,
+      scanAfter ? PendingImagePickMode.scan : PendingImagePickMode.attach,
+    );
+
     final picker = ImagePicker();
     final List<XFile> files;
     if (source == ImageSource.gallery) {
@@ -228,6 +255,7 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
         _lostPickerDataChecked = false;
         await _recoverLostPickerImage();
       } else {
+        clearPendingImagePick(ref);
       }
       return;
     }
@@ -298,6 +326,15 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
     // -1 keeps the section header busy without marking every thumbnail.
     setState(() => _scanningImageIndex = imageIndex ?? -1);
     try {
+      if (!_nanoFallbackToastShown &&
+          !cancel.isCancelled &&
+          await nanoNeedsUserAttention(ref)) {
+        cancel.throwIfCancelled();
+        _nanoFallbackToastShown = true;
+        if (mounted) {
+          context.showToast('receipt_nano_unavailable_toast'.tr());
+        }
+      }
       cancel.throwIfCancelled();
       final result = await processReceiptBytes(
         bytes,
@@ -306,6 +343,11 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
         cancel: cancel,
       );
       if (cancel.isCancelled || !mounted) return;
+      if (ref.read(onDeviceAiLimitReachedProvider)) {
+        ref.read(onDeviceAiLimitReachedProvider.notifier).set(false);
+        await showBillingPlusSheet(context, ref);
+        if (cancel.isCancelled || !mounted) return;
+      }
       if (result == null) {
         context.showToast('receipt_no_text'.tr());
         return;
@@ -317,7 +359,11 @@ mixin _ExpenseFormPhotoActionsMixin on ConsumerState<ExpenseFormPage> {
             _photoForm._date = result.date.isUtc
                 ? result.date.toLocal()
                 : result.date;
-            _photoForm._amountController.text = result.total.toStringAsFixed(2);
+            _photoForm._amountController.text =
+                CurrencyHelpers.formatMajorAsInput(
+                  result.total,
+                  _photoForm._currencyCode,
+                );
             if (result.lineItems != null && result.lineItems!.isNotEmpty) {
               _photoForm._lineItems = List<ReceiptLineItem>.from(
                 result.lineItems!,

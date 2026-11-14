@@ -31,7 +31,11 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
       .where((p) => _splitForm._includedInSplitIds.contains(p.id))
       .fold<int>(0, (sum, p) => sum + _unitCount(p));
 
-  String _formatCentsAsAmount(int cents) => (cents / 100).toStringAsFixed(2);
+  int get _minorFactor =>
+      CurrencyHelpers.minorUnitFactor(_splitForm._currencyCode);
+
+  String _formatCentsAsAmount(int cents) =>
+      CurrencyHelpers.formatMinorAsMajorInput(cents, _splitForm._currencyCode);
 
   /// Format a household row's per-person amount.  A row with multiple units
   /// can represent a fractional cent per person (for example, 1.00 split
@@ -42,7 +46,7 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
     if (units <= 1 || rowCents % units == 0) {
       return _formatCentsAsAmount(units <= 1 ? rowCents : rowCents ~/ units);
     }
-    var value = (rowCents / units / 100).toStringAsFixed(6);
+    var value = (rowCents / units / _minorFactor).toStringAsFixed(6);
     value = value.replaceFirst(RegExp(r'0+$'), '');
     value = value.replaceFirst(RegExp(r'\.$'), '');
     return value.isEmpty ? '0' : value;
@@ -66,7 +70,8 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
         .toList();
     if (includedList.isEmpty) return;
     final amountCentsInt =
-        ((double.tryParse(_splitForm._amountController.text.trim()) ?? 0) * 100)
+        ((double.tryParse(_splitForm._amountController.text.trim()) ?? 0) *
+                _minorFactor)
             .round();
     if (amountCentsInt <= 0) return;
     var othersSumCents = 0;
@@ -74,7 +79,7 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
       if (o.id == p.id) continue;
       final ov = double.tryParse(_customSplitValues[o.id]?.trim() ?? '');
       othersSumCents += (ov != null && ov >= 0)
-          ? (ov * 100 * _unitCount(o)).round()
+          ? (ov * _minorFactor * _unitCount(o)).round()
           : 0;
     }
     final remainderCents = (amountCentsInt - othersSumCents).clamp(
@@ -107,12 +112,13 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
       _lastAmountCentsForAmounts = amountCents;
       _amountsManuallySetIds.clear();
     }
-    final totalCurrency = amountCents / 100.0;
+    final totalCurrency = amountCents / _minorFactor;
     double val = double.tryParse(valueText) ?? 0;
     val = val.clamp(0.0, totalCurrency);
-    final str = val == val.roundToDouble()
-        ? val.toInt().toString()
-        : val.toStringAsFixed(2);
+    final digits = CurrencyHelpers.decimalDigitsFor(_splitForm._currencyCode);
+    final str = val == val.roundToDouble() || digits <= 0
+        ? val.round().toString()
+        : val.toStringAsFixed(digits);
     _customSplitValues[changedParticipant.id] = str;
     controller?.text = str;
     controller?.selection = TextSelection.collapsed(offset: str.length);
@@ -153,7 +159,7 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
           _unitCount(o);
     }
     if (nonUserSetSum <= 0) {
-      final remainderCents = (remainder * 100).round();
+      final remainderCents = (remainder * _minorFactor).round();
       final totalUnits = nonUserSetOthers.fold<int>(
         0,
         (sum, p) => sum + _unitCount(p),
@@ -175,14 +181,15 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
         );
       }
     } else {
-      final remainderCents = (remainder * 100).round();
+      final remainderCents = (remainder * _minorFactor).round();
       final targetCentsList = <int>[];
       var sumCents = 0;
       for (final o in nonUserSetOthers) {
         final ov =
             double.tryParse(_customSplitValues[o.id]?.trim() ?? '0') ?? 0;
         final targetCents =
-            (remainder * (ov * _unitCount(o) / nonUserSetSum) * 100).round();
+            (remainder * (ov * _unitCount(o) / nonUserSetSum) * _minorFactor)
+                .round();
         targetCentsList.add(targetCents);
         sumCents += targetCents;
       }

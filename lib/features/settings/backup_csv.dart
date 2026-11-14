@@ -1,3 +1,4 @@
+import '../../core/utils/currency_helpers.dart';
 import '../../domain/domain.dart';
 import '../expenses/category_icons.dart';
 
@@ -23,9 +24,9 @@ String buildExpensesCsv({
   for (final e in sorted) {
     final g = groupById[e.groupId];
     final payer = participantById[e.payerParticipantId];
-    final amount = (e.amountCents / 100).toStringAsFixed(2);
+    final amount = _csvMajor(e.amountCents, e.currencyCode);
     final base = e.baseAmountCents != null
-        ? (e.baseAmountCents! / 100).toStringAsFixed(2)
+        ? _csvMajor(e.baseAmountCents!, g?.currencyCode ?? e.currencyCode)
         : '';
     final tagLabel = exportDisplayTagLabel(
       e.tag,
@@ -49,6 +50,13 @@ String buildExpensesCsv({
     );
   }
   return buf.toString();
+}
+
+String _csvMajor(int minor, String currencyCode) {
+  final digits = CurrencyHelpers.decimalDigitsFor(currencyCode);
+  final major = minor / CurrencyHelpers.minorUnitFactor(currencyCode);
+  if (digits <= 0) return major.round().toString();
+  return major.toStringAsFixed(digits);
 }
 
 String _csvCell(String value) {

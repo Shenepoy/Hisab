@@ -12,10 +12,11 @@ Stream<GroupMember?> myMemberInGroup(Ref ref, String groupId) {
 
 @riverpod
 Stream<GroupRole?> myRoleInGroup(Ref ref, String groupId) {
+  // Same source as myMemberInGroup; fingerprint-gated web poll shares the cost.
   return ref
       .watch(groupMemberRepositoryProvider)
       .watchMyMember(groupId)
-      .map((member) => member == null ? null : GroupRole.fromString(member.role));
+      .map((m) => m == null ? null : GroupRole.fromString(m.role));
 }
 
 @riverpod

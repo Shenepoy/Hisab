@@ -1,7 +1,7 @@
 // ignore_for_file: prefer_const_constructors
 
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +49,14 @@ GoRouter _buildRouter(String initialLocation) {
           selectedIndex: 0,
           location: state.uri.path,
           child: const Center(child: Text('Archived child')),
+        ),
+      ),
+      GoRoute(
+        path: RoutePaths.profile,
+        builder: (context, state) => MainScaffold(
+          selectedIndex: 0,
+          location: state.uri.path,
+          child: const Center(child: Text('Profile child')),
         ),
       ),
     ],
@@ -100,7 +108,7 @@ void main() {
     final router = _buildRouter(RoutePaths.home);
     await pumpRouterApp(tester, router: router);
     expect(find.byType(MainScaffold), findsOneWidget);
-    // Advance time so any shell timers can complete before teardown.
+    // Advance time so any timers (e.g. SyncStatusChip collapse) can complete before teardown
     await tester.pump(const Duration(seconds: 3));
   });
 
@@ -112,6 +120,112 @@ void main() {
     expect(find.byType(AppSidenav), findsNothing);
     expect(find.byKey(const ValueKey('shell_menu_button')), findsNothing);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('shell swipes between Groups and Settings', (tester) async {
+    final router = _buildRouter(RoutePaths.home);
+    await pumpRouterApp(tester, router: router, size: const Size(400, 800));
+
+    expect(find.byType(SafaehMorphingAppBar), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('shell_main_page_view')),
+      findsOneWidget,
+    );
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.home,
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey<String>('shell_main_page_view')),
+      const Offset(-320, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.settings,
+    );
+    expect(
+      tester.widget<FloatingNavBar>(find.byType(FloatingNavBar)).selectedIndex,
+      1,
+    );
+    expect(find.byType(SafaehMorphingAppBar), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey<String>('shell_main_page_view')),
+      const Offset(320, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.home,
+    );
+    expect(
+      tester.widget<FloatingNavBar>(find.byType(FloatingNavBar)).selectedIndex,
+      0,
+    );
+  });
+
+  testWidgets('swipe does not route or snap while pointer is down', (
+    tester,
+  ) async {
+    final router = _buildRouter(RoutePaths.home);
+    await pumpRouterApp(tester, router: router, size: const Size(400, 800));
+
+    final pageView = find.byKey(const ValueKey<String>('shell_main_page_view'));
+    final gesture = await tester.startGesture(tester.getCenter(pageView));
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(const Offset(-80, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pump();
+
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.home,
+    );
+
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.settings,
+    );
+  });
+
+  testWidgets('uses one centered app bar and morphs the settings title', (
+    tester,
+  ) async {
+    final router = _buildRouter(RoutePaths.home);
+    await pumpRouterApp(tester, router: router, size: const Size(400, 800));
+
+    expect(find.byType(SafaehMorphingAppBar), findsOneWidget);
+    expect(find.byType(AppBar), findsOneWidget);
+    final homeTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.textContaining(RegExp(r'Hisab|app_name')),
+    );
+    expect(homeTitle, findsOneWidget);
+    expect(tester.getRect(homeTitle).center.dx, closeTo(200, 1.0));
+
+    await tester.drag(
+      find.byKey(const ValueKey<String>('shell_main_page_view')),
+      const Offset(-320, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.settings,
+    );
+    expect(find.byType(AppBar), findsOneWidget);
+    final settingsTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.textContaining(RegExp(r'Settings|settings')),
+    );
+    expect(settingsTitle, findsOneWidget);
+    expect(tester.getRect(settingsTitle).center.dx, closeTo(200, 1.0));
   });
 
   testWidgets('Phone hides floating bottom nav while keyboard is visible', (
@@ -152,8 +266,7 @@ void main() {
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byKey(const ValueKey('shell_nav_groups')), findsOneWidget);
     expect(find.byKey(const ValueKey('shell_nav_settings')), findsOneWidget);
-    // The public FOSS build has no account navigation.
-    expect(find.byKey(const ValueKey('shell_nav_profile')), findsNothing);
+    expect(find.byKey(const ValueKey('shell_nav_profile')), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -454,5 +567,123 @@ void main() {
     );
     expect(popCalls.length, 1);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('Account keeps the bottom nav and hides the shell app bar', (
+    tester,
+  ) async {
+    final router = _buildRouter(RoutePaths.profile);
+    await pumpRouterApp(tester, router: router, size: const Size(400, 800));
+
+    expect(find.text('Profile child'), findsOneWidget);
+    expect(find.byType(FloatingNavBar), findsOneWidget);
+    expect(find.byType(SafaehMorphingAppBar), findsNothing);
+    expect(
+      tester.widget<FloatingNavBar>(find.byType(FloatingNavBar)).selectedIndex,
+      -1,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(FloatingNavBar),
+        matching: find.byIcon(Icons.group_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(FloatingNavBar),
+        matching: find.byIcon(Icons.settings_outlined),
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('Account keeps the desktop sidenav', (tester) async {
+    final router = _buildRouter(RoutePaths.profile);
+    await pumpRouterApp(tester, router: router, size: const Size(1000, 800));
+
+    expect(find.text('Profile child'), findsOneWidget);
+    expect(find.byType(AppSidenav), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell_nav_profile')), findsOneWidget);
+    expect(find.byType(SafaehMorphingAppBar), findsNothing);
+    expect(
+      tester.widget<AppSidenav>(find.byType(AppSidenav)).selectedIndex,
+      -1,
+    );
+    expect(find.byIcon(Icons.group_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('Account bottom nav Settings and Groups leave profile', (
+    tester,
+  ) async {
+    final router = _buildRouter(RoutePaths.profile);
+    await pumpRouterApp(tester, router: router, size: const Size(400, 800));
+
+    expect(find.text('Profile child'), findsOneWidget);
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.profile,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('safaeh_fab_nav_1')));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.settings,
+    );
+
+    router.go(RoutePaths.profile);
+    await tester.pumpAndSettle();
+    expect(find.text('Profile child'), findsOneWidget);
+    expect(
+      tester.widget<FloatingNavBar>(find.byType(FloatingNavBar)).selectedIndex,
+      -1,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('safaeh_fab_nav_0')));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.home,
+    );
+    expect(
+      tester.widget<FloatingNavBar>(find.byType(FloatingNavBar)).selectedIndex,
+      0,
+    );
+    expect(find.byType(SafaehMorphingAppBar), findsOneWidget);
+  });
+
+  testWidgets('Account desktop rail Settings and Groups leave profile', (
+    tester,
+  ) async {
+    final router = _buildRouter(RoutePaths.profile);
+    await pumpRouterApp(tester, router: router, size: const Size(1000, 800));
+
+    expect(find.text('Profile child'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('shell_nav_settings')));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.settings,
+    );
+
+    router.go(RoutePaths.profile);
+    await tester.pumpAndSettle();
+    expect(find.text('Profile child'), findsOneWidget);
+    expect(
+      tester.widget<AppSidenav>(find.byType(AppSidenav)).selectedIndex,
+      -1,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('shell_nav_groups')));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      RoutePaths.home,
+    );
   });
 }

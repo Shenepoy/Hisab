@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
+import 'package:safaeh/safaeh.dart';
 
 import '../widgets/app_fab.dart';
-import '../widgets/user_text.dart';
+import 'dev_print_logs.dart';
 import 'is_flutter_test.dart';
 
 /// Initializes [MarionetteBinding] in debug (non-test), else the stock binding.
@@ -19,7 +20,7 @@ void ensureHisabWidgetsBinding() {
         isInteractiveWidget: (type) => type == AppFab,
         extractText: (element) {
           final widget = element.widget;
-          if (widget is UserText) return widget.data;
+          if (widget is SafaehUserText) return widget.data;
           if (widget is AppFab) {
             return widget.tooltip ?? widget.semanticsLabel ?? widget.label;
           }
@@ -28,12 +29,22 @@ void ensureHisabWidgetsBinding() {
         logCollector: logCollector,
       ),
     );
-    final defaultDebugPrint = debugPrint;
-    debugPrint = (message, {wrapWidth}) {
-      if (message != null) logCollector.addLog(message);
-      defaultDebugPrint(message, wrapWidth: wrapWidth);
-    };
+    _hookDebugPrint(logCollector);
   } else {
     WidgetsFlutterBinding.ensureInitialized();
+    if (kDebugMode) {
+      _hookDebugPrint(null);
+    }
   }
+}
+
+void _hookDebugPrint(PrintLogCollector? marionetteLogs) {
+  final defaultDebugPrint = debugPrint;
+  debugPrint = (message, {wrapWidth}) {
+    if (message != null) {
+      marionetteLogs?.addLog(message);
+      devPrintLogBuffer.add(message);
+    }
+    defaultDebugPrint(message, wrapWidth: wrapWidth);
+  };
 }

@@ -1,18 +1,20 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/platform/ui_perf.dart';
-import '../../../core/theme/accent_style.dart';
+import '../../../core/settings/providers/settings_framework_providers.dart';
+import '../../../core/utils/error_report_helper.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
+import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/participant_avatar.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../core/services/household_service.dart';
 import '../../../domain/domain.dart';
 import '../../groups/providers/group_member_provider.dart';
-import '../../groups/widgets/group_section_header.dart';
 import '../../groups/widgets/settlement_method_picker.dart';
 import '../providers/balance_provider.dart';
 import 'record_settlement_sheet.dart';
@@ -22,6 +24,19 @@ const double _kSettleOverlayMaxHeightFraction = 0.32;
 
 /// Peek rows in the docked overlay; full list lives in the Settle Up section.
 const int _kSettleOverlayPeekCount = 1;
+
+/// Offline-only groups have no `group_members` row. The wizard still creates
+/// the device owner as the first active participant (lowest [Participant.order]).
+String? _localOnlySelfParticipantId(List<Participant> participants) {
+  Participant? self;
+  for (final participant in participants) {
+    if (participant.leftAt != null) continue;
+    if (self == null || participant.order < self.order) {
+      self = participant;
+    }
+  }
+  return self?.id;
+}
 
 class BalanceList extends ConsumerWidget {
   final String groupId;
@@ -47,10 +62,13 @@ class BalanceList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final balanceAsync = ref.watch(groupBalanceProvider(groupId));
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
     final myMemberAsync = ref.watch(myMemberInGroupProvider(groupId));
     final myRoleAsync = ref.watch(myRoleInGroupProvider(groupId));
-    return balanceAsync.when(
-      data: (result) {
+
+    return AsyncValueBuilder(
+      value: balanceAsync,
+      data: (context, result) {
         if (result == null) {
           return Center(child: Text('group_not_found'.tr()));
         }
@@ -60,12 +78,13 @@ class BalanceList extends ConsumerWidget {
         final individualBalances = result.individualBalances;
         final settlements = result.settlements;
 
-        // Local-only groups have no authenticated account identity. Legacy
-        // membership rows are still read when opening an existing database so
-        // older snapshots and compatibility tests can keep their self view.
-        final myMember = myMemberAsync.asData?.value;
-        final myRole = myRoleAsync.asData?.value;
-        final myParticipantId = myMember?.participantId;
+        final myMember = myMemberAsync.hasValue ? myMemberAsync.value : null;
+        final myRole = localOnly
+            ? GroupRole.owner
+            : (myRoleAsync.hasValue ? myRoleAsync.value : null);
+        final myParticipantId =
+            myMember?.participantId ??
+            (localOnly ? _localOnlySelfParticipantId(participants) : null);
         final showHero = myParticipantId != null && myParticipantId.isNotEmpty;
 
         Map<String, String> familyRoots = const {};
@@ -120,10 +139,7 @@ class BalanceList extends ConsumerWidget {
           if (group.isArchived) return false;
           if (group.isSettlementFrozen) return false;
           if (group.allowMemberSettleForOthers) return true;
-          // Without a membership row this is a local group, so there is no
-          // server-side role restriction to apply.
-          if (myRole == null) return true;
-          if (myRole == GroupRole.owner) return true;
+          if (localOnly || myRole == GroupRole.owner) return true;
           if (settlementParticipantId == s.fromParticipantId) return true;
           return false;
         }
@@ -162,8 +178,12 @@ class BalanceList extends ConsumerWidget {
           onUnfreeze: () => context.push(RoutePaths.groupSettings(groupId)),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, st) {
+      error: (context, e, st) {
+        sendErrorTelemetryIfOnline(
+          ref,
+          message: e.toString(),
+          details: e.toString(),
+        );
         return Center(
           child: ErrorContentWidget(
             message: e.toString(),
@@ -370,10 +390,32 @@ class _BalanceListBodyState extends State<_BalanceListBody> {
       children.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: _FrozenBanner(
-            readOnlyMode: widget.readOnlyMode,
-            snapshotCorrupt: widget.snapshotCorrupt,
-            onUnfreeze: widget.onUnfreeze,
+          child: SafaehInlineBanner(
+            tone: widget.snapshotCorrupt
+                ? SafaehBannerTone.warning
+                : SafaehBannerTone.info,
+            icon: widget.snapshotCorrupt
+                ? Icons.warning_amber_rounded
+                : Icons.pause_circle_filled_rounded,
+            message:
+                (widget.snapshotCorrupt
+                        ? 'settlement_snapshot_corrupt'
+                        : 'settlement_frozen')
+                    .tr(),
+            detail:
+                (widget.snapshotCorrupt
+                        ? 'settlement_snapshot_corrupt_hint'
+                        : 'settlement_frozen_hint')
+                    .tr(),
+            actions: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: widget.readOnlyMode ? null : widget.onUnfreeze,
+                  child: Text('unfreeze_settlement'.tr()),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -406,7 +448,7 @@ class _BalanceListBodyState extends State<_BalanceListBody> {
 
     if (widget.groupBalances.isNotEmpty || !widget.showHero) {
       children.add(
-        GroupSectionHeader(
+        SafaehSectionHeader(
           label: widget.showHero ? 'everyone_else'.tr() : 'balance'.tr(),
         ),
       );
@@ -835,7 +877,7 @@ class _OverlaySettlementRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    UserText(
+                    SafaehUserText(
                       otherName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -966,9 +1008,9 @@ class _YourBalanceHero extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: AccentSurfaces.panel(
+      decoration: SafaehAccentSurfaces.panel(
         colorScheme,
-        subtle: context.subtleAccents,
+        subtle: context.safaehSubtleAccents,
         accentContainer: isEven
             ? null
             : isPositive
@@ -1019,7 +1061,7 @@ class _YourFamilyBalanceCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
-      decoration: AccentSurfaces.flatPanel(colors),
+      decoration: SafaehAccentSurfaces.flatPanel(colors),
       child: Row(
         children: [
           Icon(Icons.account_tree_outlined, color: colors.primary),
@@ -1036,7 +1078,7 @@ class _YourFamilyBalanceCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                UserText(
+                SafaehUserText(
                   familyName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1063,90 +1105,6 @@ class _YourFamilyBalanceCard extends StatelessWidget {
   }
 }
 
-class _FrozenBanner extends StatelessWidget {
-  final bool readOnlyMode;
-  final bool snapshotCorrupt;
-  final VoidCallback onUnfreeze;
-
-  const _FrozenBanner({
-    required this.readOnlyMode,
-    required this.snapshotCorrupt,
-    required this.onUnfreeze,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final titleKey = snapshotCorrupt
-        ? 'settlement_snapshot_corrupt'
-        : 'settlement_frozen';
-    final hintKey = snapshotCorrupt
-        ? 'settlement_snapshot_corrupt_hint'
-        : 'settlement_frozen_hint';
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 12, 14),
-      decoration: AccentSurfaces.panel(
-        colorScheme,
-        subtle: context.subtleAccents,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  snapshotCorrupt
-                      ? Icons.warning_amber_rounded
-                      : Icons.pause_circle_filled_rounded,
-                  color: colorScheme.primary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      titleKey.tr(),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      hintKey.tr(),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              onPressed: readOnlyMode ? null : onUnfreeze,
-              child: Text('unfreeze_settlement'.tr()),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SettledHintCard extends StatelessWidget {
   final String message;
   final IconData icon;
@@ -1160,7 +1118,7 @@ class _SettledHintCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       child: Row(
         children: [
           Icon(icon, color: colorScheme.primary),
@@ -1209,7 +1167,7 @@ class _BalancePersonCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       child: Row(
         children: [
           ParticipantAvatar(
@@ -1223,7 +1181,7 @@ class _BalancePersonCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserText(
+                SafaehUserText(
                   name,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -1280,7 +1238,7 @@ class _HouseholdBalanceCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return Container(
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1290,7 +1248,7 @@ class _HouseholdBalanceCard extends StatelessWidget {
           avatarId: rootAvatarId,
           backgroundColor: colorScheme.primaryContainer,
         ),
-        title: UserText(
+        title: SafaehUserText(
           rootName,
           style: theme.textTheme.bodyLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -1320,7 +1278,7 @@ class _HouseholdBalanceCard extends StatelessWidget {
                     avatarId: avatarOf[child.id],
                     radius: 15,
                   ),
-                  title: UserText(
+                  title: SafaehUserText(
                     child.leftAt != null
                         ? 'household_left_status'.tr(
                             namedArgs: {'name': nameOf[child.id] ?? child.name},
@@ -1471,7 +1429,7 @@ class _SettleUpSectionState extends ConsumerState<_SettleUpSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GroupSectionHeader(
+        SafaehSectionHeader(
           label: 'settle_up'.tr(),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1788,7 +1746,7 @@ class _SettlementFamilyDetail extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: UserText(
+                  child: SafaehUserText(
                     member.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1834,7 +1792,7 @@ class _SettlementNameChip extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: UserText(
+          child: SafaehUserText(
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

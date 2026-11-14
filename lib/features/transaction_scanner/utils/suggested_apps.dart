@@ -26,3 +26,20 @@ const List<({String packageName, String label})> suggestedScannerApps = [
 
 bool isSuggestedScannerPackage(String packageName) =>
     suggestedScannerApps.any((a) => a.packageName == packageName);
+
+const Set<String> messagingScannerPackages = {
+  'com.google.android.apps.messaging',
+  'com.samsung.android.messaging',
+  'com.android.mms',
+  'com.google.android.gm',
+};
+
+/// SMS, Messages, and similar inboxes whose notifications come from many
+/// senders. Bank-name allow lists apply to these packages only.
+bool isMessagingScannerPackage(String packageName) {
+  final package = packageName.toLowerCase();
+  if (messagingScannerPackages.contains(package)) return true;
+  return package.contains('.messaging') ||
+      package.contains('.mms') ||
+      package.contains('.sms');
+}

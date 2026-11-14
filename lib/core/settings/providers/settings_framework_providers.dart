@@ -1,13 +1,19 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:flutter_settings_framework/flutter_settings_framework.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../secure_settings_storage.dart';
 import '../settings_definitions.dart';
+import '../../receipt/receipt_llm_service.dart';
+import '../../auth/auth_providers.dart';
+import '../../auth/auth_user_profile.dart';
+
+import 'package:hisab_backend/hisab_backend.dart';
+
 import '../../theme/flex_theme_builder.dart' show defaultThemeSchemeId;
 
 part 'settings_framework_providers.g.dart';
@@ -97,13 +103,25 @@ Future<void> runThemeSchemeTealMigration(SettingsProviders settings) async {
   }
 }
 
-/// Derive [receipt_scan_mode] from the legacy local OCR toggle (one-time).
-String receiptScanModeFromLegacy({required bool ocrEnabled}) {
+/// Derive [receipt_scan_mode] from legacy OCR/AI toggles (one-time).
+String receiptScanModeFromLegacy({
+  required bool ocrEnabled,
+  required bool aiEnabled,
+  required String provider,
+}) {
+  final p = provider.trim();
+  if (aiEnabled &&
+      (p == 'gemini' || p == 'openai' || p == 'openai_compatible')) {
+    return 'cloud';
+  }
+  if (aiEnabled) {
+    return ocrEnabled ? 'local' : 'off';
+  }
   if (ocrEnabled) return 'local';
   return 'off';
 }
 
-/// One-time migration from the old local OCR preference to receipt_scan_mode.
+/// One-time migration: OCR/AI bools → receipt_scan_mode.
 Future<void> runReceiptScanModeMigration(SettingsProviders settings) async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -113,14 +131,27 @@ Future<void> runReceiptScanModeMigration(SettingsProviders settings) async {
     final existing = prefs.getString('receipt_scan_mode');
     if (existing == null || existing.isEmpty) {
       final ocr = prefs.getBool('receipt_ocr_enabled') ?? false;
-      final mode = receiptScanModeFromLegacy(ocrEnabled: ocr);
+      final ai = prefs.getBool('receipt_ai_enabled') ?? false;
+      final provider = prefs.getString('receipt_ai_provider') ?? 'none';
+      final mode = receiptScanModeFromLegacy(
+        ocrEnabled: ocr,
+        aiEnabled: ai,
+        provider: provider,
+      );
       settings.controller.set(receiptScanModeSettingDef, mode);
       Log.info(
         'Setting changed: ${receiptScanModeSettingDef.key}=$mode (migration)',
       );
     }
 
+    // Coerce legacy provider "none" to the vendor-neutral default.
+    final provider = prefs.getString('receipt_ai_provider');
+    if (provider == null || provider == 'none' || provider.isEmpty) {
+      settings.controller.set(receiptAiProviderSettingDef, 'openai_compatible');
+    }
+
     await prefs.remove('receipt_ocr_enabled');
+    await prefs.remove('receipt_ai_enabled');
     await prefs.setBool('receipt_scan_mode_migrated', true);
   } catch (e, stackTrace) {
     Log.warning(
@@ -131,10 +162,97 @@ Future<void> runReceiptScanModeMigration(SettingsProviders settings) async {
   }
 }
 
+/// Move legacy Gemini/OpenAI key settings into the universal AI configuration.
+Future<void> runReceiptAiSettingsMigration(SettingsProviders settings) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('receipt_ai_universal_migrated') == true) return;
+
+    final universalKey =
+        (settings.controller.get(receiptAiApiKeySettingDef) as String?) ?? '';
+    final universalEndpoint = prefs.getString(receiptAiEndpointSettingDef.key);
+    final universalModel = prefs.getString(receiptAiModelSettingDef.key);
+    final hasUniversalValues =
+        universalKey.trim().isNotEmpty ||
+        (universalEndpoint?.trim().isNotEmpty ?? false) ||
+        (universalModel?.trim().isNotEmpty ?? false);
+
+    final legacyProvider =
+        (settings.controller.get(receiptAiProviderSettingDef) as String?) ?? '';
+    final legacyGeminiKey =
+        (settings.controller.get(geminiApiKeySettingDef) as String?) ?? '';
+    final legacyOpenAiKey =
+        (settings.controller.get(openaiApiKeySettingDef) as String?) ?? '';
+
+    if (!hasUniversalValues) {
+      final isGemini = legacyProvider == 'gemini';
+      final legacyKey = isGemini ? legacyGeminiKey : legacyOpenAiKey;
+      if (legacyKey.trim().isNotEmpty &&
+          (legacyProvider == 'gemini' || legacyProvider == 'openai')) {
+        final protocol = isGemini
+            ? AiApiProtocol.gemini
+            : AiApiProtocol.openAiCompatible;
+        settings.controller.set(receiptAiProviderSettingDef, protocol.id);
+        settings.controller.set(
+          receiptAiEndpointSettingDef,
+          UniversalAiConfiguration.defaultEndpoint(protocol),
+        );
+        settings.controller.set(
+          receiptAiModelSettingDef,
+          UniversalAiConfiguration.defaultModel(protocol),
+        );
+        settings.controller.set(receiptAiApiKeySettingDef, legacyKey.trim());
+        Log.info('Migrated legacy receipt AI settings to universal endpoint');
+      }
+    }
+
+    await prefs.setBool('receipt_ai_universal_migrated', true);
+  } catch (e, stackTrace) {
+    Log.warning(
+      'receipt AI universal settings migration failed',
+      error: e,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+/// Preserve existing AI choices while introducing explicit privacy switches.
+/// Fresh installs keep both switches off until the user opts in.
+Future<void> runAiAvailabilityMigration(SettingsProviders settings) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('ai_availability_migrated') == true) return;
+
+    final receiptMode =
+        settings.controller.get(receiptScanModeSettingDef) as String? ?? 'off';
+    final scannerMode =
+        settings.controller.get(scannerAiModeSettingDef) as String? ?? 'off';
+    if (receiptMode == 'cloud' || scannerMode == 'cloud') {
+      settings.controller.set(aiExternalEnabledSettingDef, true);
+    }
+    if (receiptMode == 'nano' || scannerMode == 'nano') {
+      settings.controller.set(aiOnDeviceEnabledSettingDef, true);
+    }
+    await prefs.setBool('ai_availability_migrated', true);
+  } catch (e, stackTrace) {
+    Log.warning(
+      'AI availability migration failed',
+      error: e,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
 Future<SettingsProviders?> initializeHisabSettings() async {
   try {
     final registry = createHisabSettingsRegistry();
-    final storage = SecureSettingsStorage(secretKeys: const {});
+    final storage = SecureSettingsStorage(
+      secretKeys: {
+        receiptAiApiKeySettingDef.key,
+        geminiApiKeySettingDef.key,
+        openaiApiKeySettingDef.key,
+      },
+    );
     final localizationProvider = await loadSettingsLocalizationProvider();
     final providers = await initializeSettings(
       registry: registry,
@@ -146,6 +264,8 @@ Future<SettingsProviders?> initializeHisabSettings() async {
       await runThemeSchemeMigration(providers);
       await runThemeSchemeTealMigration(providers);
       await runReceiptScanModeMigration(providers);
+      await runReceiptAiSettingsMigration(providers);
+      await runAiAvailabilityMigration(providers);
     }
     return providers;
   } catch (e, stackTrace) {
@@ -175,15 +295,38 @@ bool onboardingCompleted(Ref ref) {
 }
 
 @riverpod
+bool localOnly(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return true;
+    return ref.watch(settings.provider(localOnlySettingDef));
+  } catch (e, stackTrace) {
+    Log.warning(
+      'localOnly read failed, defaulting to true',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return true;
+  }
+}
+
+/// When true, app uses only local storage. When config is missing, effectively true.
+///
+/// Device guests already have a cloud session, so they stay online even if the
+/// stored local-only flag was left on from a previous sign-out.
+@riverpod
+bool effectiveLocalOnly(Ref ref) {
+  if (!cloudAvailable) return true;
+  if (ref.watch(currentUserProvider)?.isDeviceGuest == true) return false;
+  return ref.watch(localOnlyProvider);
+}
+
+@riverpod
 String receiptScanMode(Ref ref) {
   try {
     final settings = ref.watch(hisabSettingsProvidersProvider);
     if (settings == null) return 'off';
-    final mode = ref.watch(settings.provider(receiptScanModeSettingDef));
-    return switch (mode) {
-      'local' => 'local',
-      _ => 'off',
-    };
+    return ref.watch(settings.provider(receiptScanModeSettingDef));
   } catch (e, stackTrace) {
     Log.warning(
       'receiptScanMode read failed, defaulting to off',
@@ -191,6 +334,56 @@ String receiptScanMode(Ref ref) {
       stackTrace: stackTrace,
     );
     return 'off';
+  }
+}
+
+@riverpod
+String receiptAiProvider(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return 'openai_compatible';
+    final value = ref.watch(settings.provider(receiptAiProviderSettingDef));
+    if (value == 'none' || value.isEmpty) return 'openai_compatible';
+    return value;
+  } catch (e, stackTrace) {
+    Log.warning(
+      'receiptAiProvider read failed, defaulting to openai-compatible',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return 'openai_compatible';
+  }
+}
+
+@riverpod
+String geminiApiKey(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return '';
+    return ref.watch(settings.provider(geminiApiKeySettingDef));
+  } catch (e, stackTrace) {
+    Log.warning(
+      'geminiApiKey read failed, defaulting to empty',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return '';
+  }
+}
+
+@riverpod
+String openaiApiKey(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return '';
+    return ref.watch(settings.provider(openaiApiKeySettingDef));
+  } catch (e, stackTrace) {
+    Log.warning(
+      'openaiApiKey read failed, defaulting to empty',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return '';
   }
 }
 
@@ -355,6 +548,100 @@ bool extraAnimationsEnabled(Ref ref) {
 }
 
 @riverpod
+Future<AuthUserProfile?> authUserProfile(Ref ref) async {
+  final localOnly = ref.watch(effectiveLocalOnlyProvider);
+  if (localOnly) return null;
+  // Watch auth state changes so the profile updates reactively when the
+  // user signs in, signs out, or the session is restored after a page reload.
+  ref.watch(authStateChangesProvider);
+  return ref.watch(authServiceProvider).getUserProfile();
+}
+
+@riverpod
+bool telemetryEnabled(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return true;
+    return ref.watch(settings.provider(telemetryEnabledSettingDef));
+  } catch (e, stackTrace) {
+    Log.warning(
+      'telemetryEnabled read failed, defaulting to true',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return true;
+  }
+}
+
+@riverpod
+bool notificationsEnabled(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return true;
+    return ref.watch(settings.provider(notificationsEnabledSettingDef));
+  } catch (e, stackTrace) {
+    Log.warning(
+      'notificationsEnabled read failed, defaulting to true',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return true;
+  }
+}
+
+@riverpod
+bool scannerEnabled(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return false;
+    return ref.watch(settings.provider(scannerEnabledSettingDef)) == true;
+  } catch (e, stackTrace) {
+    Log.warning(
+      'scannerEnabled read failed, defaulting to false',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return false;
+  }
+}
+
+@riverpod
+bool scannerLocationEnabled(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return true;
+    return ref.watch(settings.provider(scannerLocationEnabledSettingDef)) !=
+        false;
+  } catch (e, stackTrace) {
+    Log.warning(
+      'scannerLocationEnabled read failed, defaulting to true',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return true;
+  }
+}
+
+/// Opt-in OS screenshot → report prompt (iOS / Android 14+).
+@riverpod
+bool screenshotReportPromptEnabled(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return false;
+    return ref.watch(
+      settings.provider(screenshotReportPromptEnabledSettingDef),
+    );
+  } catch (e, stackTrace) {
+    Log.warning(
+      'screenshotReportPromptEnabled read failed, defaulting to false',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return false;
+  }
+}
+
+@riverpod
 bool expenseFormFullFeatures(Ref ref) {
   try {
     final settings = ref.watch(hisabSettingsProvidersProvider);
@@ -379,6 +666,25 @@ bool expenseFormExpandDescription(Ref ref) {
   } catch (e, stackTrace) {
     Log.warning(
       'expenseFormExpandDescription read failed, defaulting to false',
+      error: e,
+      stackTrace: stackTrace,
+    );
+    return false;
+  }
+}
+
+@riverpod
+bool expenseFormAutoLocation(Ref ref) {
+  try {
+    final settings = ref.watch(hisabSettingsProvidersProvider);
+    if (settings == null) return false;
+    final value = ref.watch(
+      settings.provider(expenseFormAutoLocationSettingDef),
+    );
+    return value == true;
+  } catch (e, stackTrace) {
+    Log.warning(
+      'expenseFormAutoLocation read failed, defaulting to false',
       error: e,
       stackTrace: stackTrace,
     );

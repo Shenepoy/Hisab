@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab/features/settings/widgets/logs_viewer_dialog.dart';
 
@@ -25,7 +25,6 @@ void main() {
                 onCopy: () async {},
                 onClear: () async {},
                 onReportIssue: () async {},
-                onClose: () {},
               ),
             ),
           ),
@@ -35,5 +34,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LogsViewerDialog), findsOneWidget);
     expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
   });
 }

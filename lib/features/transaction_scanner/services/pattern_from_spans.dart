@@ -1,5 +1,6 @@
 import '../domain/field_span.dart';
 import '../domain/scanner_pattern.dart';
+import '../domain/transaction_intent.dart';
 
 /// Builds a [ScannerPattern] from user-labeled spans on a sample body.
 ScannerPattern? patternFromSpans({
@@ -8,6 +9,7 @@ ScannerPattern? patternFromSpans({
   required String senderMatch,
   required String body,
   required List<FieldSpan> spans,
+  ScannerTransactionIntent intent = ScannerTransactionIntent.auto,
   required DateTime createdAt,
 }) {
   String? captureFor(FieldRole role) {
@@ -37,6 +39,7 @@ ScannerPattern? patternFromSpans({
     cardRegex: captureFor(FieldRole.card),
     merchantRegex: captureFor(FieldRole.merchant),
     dateRegex: captureFor(FieldRole.date),
+    intent: intent,
     createdAt: createdAt,
   );
 }

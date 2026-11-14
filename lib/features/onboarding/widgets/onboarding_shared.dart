@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/ui_perf.dart';
 import '../../../core/theme/theme_config.dart';
@@ -207,6 +208,9 @@ const double kOnboardingFooterFadeExtension = 96;
 /// fade extension above it.
 const double kOnboardingFooterChromeHeight = 152;
 
+/// Slightly wider reading/chrome width for the web onboarding shell.
+const double kOnboardingWebContentMaxWidth = 680;
+
 /// Bottom inset so scroll content can clear the interactive footer chrome
 /// (safe area included). Content is intentionally allowed under the soft
 /// fade extension so the next rows peek through.
@@ -231,20 +235,35 @@ Widget onboardingPageBodyWithFixedTitle(
   Widget? pinnedBelowTitle,
   AlignmentGeometry contentAlignment = Alignment.center,
 }) {
-  const padding = ThemeConfig.spacingM;
+  const edgePadding = ThemeConfig.spacingS;
+  final bottomPadding = kIsWeb ? 0.0 : ThemeConfig.spacingM;
   const titleContentGap = ThemeConfig.spacingL;
-  final footerInset = onboardingFooterContentInset(context);
+  // Keep the title and pinned content close to the celestial header so phone
+  // users see more onboarding content before needing to scroll. The title is
+  // intentionally offset from the disc horizontally, so this still reads
+  // cleanly when the copy sits inside the disc's vertical band.
+  const contentLift = 88.0;
+  // Safaeh owns the tracker/action bar outside the page body. The legacy
+  // footer inset is still kept for native compatibility, but reserving it on
+  // web makes a page scroll even when all content already fits above chrome.
+  final footerInset = kIsWeb ? 0.0 : onboardingFooterContentInset(context);
   final media = MediaQuery.of(context);
   // Celestial is painted in full-screen coords; this body already sits under
   // the top safe inset, so subtract that (+ our top padding) from the spacer.
   final belowCelestial =
       (OnboardingCelestial.contentStartY(media.size) -
               media.padding.top -
-              padding +
-              ThemeConfig.spacingS)
+              edgePadding +
+              ThemeConfig.spacingS -
+              contentLift)
           .clamp(0.0, media.size.height);
-  return Padding(
-    padding: const EdgeInsets.fromLTRB(padding, padding, padding, 0),
+  final body = Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(
+      edgePadding,
+      edgePadding,
+      edgePadding,
+      0,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -265,7 +284,7 @@ Widget onboardingPageBodyWithFixedTitle(
                     )
                   : 0.0;
               return SingleChildScrollView(
-                padding: EdgeInsets.only(bottom: footerInset + padding),
+                padding: EdgeInsets.only(bottom: footerInset + bottomPadding),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: minBody),
                   child: Align(alignment: contentAlignment, child: content),
@@ -275,6 +294,19 @@ Widget onboardingPageBodyWithFixedTitle(
           ),
         ),
       ],
+    ),
+  );
+  if (!kIsWeb) return body;
+
+  // Keep native/tablet onboarding on the live layout. Web gets the newer
+  // centered reading width without changing the full-bleed background.
+  return Center(
+    child: SizedBox(
+      width: media.size.width
+          .clamp(0.0, kOnboardingWebContentMaxWidth)
+          .toDouble(),
+      height: double.infinity,
+      child: body,
     ),
   );
 }
@@ -329,6 +361,7 @@ class OnboardingListCard extends StatelessWidget {
     required this.subtitle,
     this.trailing,
     this.onTap,
+    this.interactive = false,
   });
 
   final Widget leading;
@@ -337,12 +370,20 @@ class OnboardingListCard extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
+  /// Set this when the card contains a changeable trailing control such as a
+  /// switch but the whole card itself is not tappable.
+  final bool interactive;
+
   static const double _radius = 16;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    // Keep settings/actions neutral; interaction is communicated by the
+    // control or tap affordance rather than a primary-colored card wash.
+    final panelFill = colorScheme.surfaceContainerLow;
+    final panelBorder = colorScheme.outlineVariant.withValues(alpha: 0.38);
     final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
@@ -374,6 +415,14 @@ class OnboardingListCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onTap != null)
+            Icon(
+              Directionality.of(context) == TextDirection.rtl
+                  ? Icons.chevron_left_rounded
+                  : Icons.chevron_right_rounded,
+              color: colorScheme.onSurfaceVariant,
+              size: 24,
+            ),
           if (trailing != null) ...[
             const SizedBox(width: ThemeConfig.spacingXS),
             // flex:0 + loose: intrinsic width, but capped so AR/large font can't overflow.
@@ -393,9 +442,7 @@ class OnboardingListCard extends StatelessWidget {
     final panel = Ink(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(_radius),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.38),
-        ),
+        border: Border.all(color: panelBorder),
       ),
       child: content,
     );
@@ -403,7 +450,7 @@ class OnboardingListCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: ThemeConfig.spacingS),
       child: Material(
-        color: colorScheme.surfaceContainerLow,
+        color: panelFill,
         borderRadius: BorderRadius.circular(_radius),
         clipBehavior: Clip.antiAlias,
         child: onTap != null

@@ -6,6 +6,16 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Push notifications: required on Android 13+ (API 33) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional transaction-scanner location. The listener only reads a
+         recent cached fix for notifications posted within three minutes. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Screenshot detection prompt (Android 14+); install-time, no runtime dialog -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+
     <!-- Keep Android back events on Flutter's navigation channel so the
          shell's route-aware back handling receives them consistently. -->
     <application
@@ -34,6 +44,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Invite, OAuth callback and App Link filters live in the cloud
+                 flavor's manifest; the offline build has no backend to resolve
+                 them against. See android/app/src/cloud/AndroidManifest.xml. -->
         </activity>
         <!-- Transaction notification scanner (opt-in, disabled by default).
              User must grant access in Android notification listener settings. -->
@@ -51,6 +64,9 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Manual Dart setup so session replay, error capture, and the
+             telemetry opt-out can be configured before the SDK starts. -->
+        <meta-data android:name="com.posthog.posthog.AUTO_INIT" android:value="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -65,6 +81,16 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Required for "Update now" to open Play Store (upgrader + url_launcher) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="smsto"/>
         </intent>
         <package android:name="sa.com.stcpay"/>
         <package android:name="com.alrajhibank.retail"/>

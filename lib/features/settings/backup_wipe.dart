@@ -18,6 +18,7 @@ Future<void> wipeLocalDataTables(PowerSyncDatabase db) async {
   await db.execute('DELETE FROM draft_transactions');
   await db.execute('DELETE FROM scanner_sender_rules');
   await db.execute('DELETE FROM scanner_patterns');
+  await db.execute('DELETE FROM scanner_block_rules');
   await db.execute('DELETE FROM scanner_category_rules');
   await db.execute('DELETE FROM scanner_notification_log');
   await clearReceiptAppStorage();

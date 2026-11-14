@@ -1,22 +1,56 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 
 import 'decorative_route.dart';
+
+/// Root dispatcher used by the app's Router.
+///
+/// GoRouter can throw asynchronously from its shell-navigator lookup while a
+/// route is being mounted or replaced. Android back is delivered through this
+/// callback boundary, so contain that transient failure here instead of
+/// allowing it to become an uncaught framework error or close the activity.
+class HisabBackButtonDispatcher extends RootBackButtonDispatcher {
+  @override
+  Future<bool> invokeCallback(Future<bool> defaultValue) async {
+    try {
+      return await super.invokeCallback(defaultValue);
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Router back dispatch failed; consuming transient back press',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return true;
+    }
+  }
+}
 
 /// Returns true when [ancestor] is a strict path prefix of [path].
 ///
 /// Used so back from nested routes (e.g. expense under group expenses) can
 /// [GoRouter.go] to the parent even when [canPop] is true but [pop] no-ops
 /// after a cold load / reload of the nested match stack.
-@visibleForTesting
 bool isStrictAncestorPath(String ancestor, String path) {
-  if (ancestor.isEmpty || path.isEmpty || ancestor == path) return false;
-  if (ancestor == '/') return path.startsWith('/') && path != '/';
-  final normalized = ancestor.endsWith('/')
-      ? ancestor.substring(0, ancestor.length - 1)
-      : ancestor;
-  return path.startsWith('$normalized/');
+  final ancestorPath = _pathOnly(ancestor);
+  final childPath = _pathOnly(path);
+  if (ancestorPath.isEmpty || childPath.isEmpty || ancestorPath == childPath) {
+    return false;
+  }
+  if (ancestorPath == '/') {
+    return childPath.startsWith('/') && childPath != '/';
+  }
+  final normalized = ancestorPath.endsWith('/')
+      ? ancestorPath.substring(0, ancestorPath.length - 1)
+      : ancestorPath;
+  return childPath.startsWith('$normalized/');
+}
+
+String _pathOnly(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.path.isEmpty) return value;
+  return uri.path;
 }
 
 /// Whether the route stack can pop (GoRouter when present, else Navigator).
@@ -53,6 +87,29 @@ void popOrGo(BuildContext context, String fallbackPath) {
       Navigator.of(context).pop();
     }
   } else if (router != null && currentPath != fallbackPath) {
+    context.go(fallbackPath);
+  }
+}
+
+/// Pops a pushed route when the stack has an entry; otherwise [context.go].
+///
+/// Unlike [popOrGo], this never treats `/` as a nested ancestor. Account is
+/// pushed on Settings, so back must pop — [popOrGo] with [RoutePaths.home]
+/// would [GoRouter.go] `/` and desync the web hash, hiding shell chrome.
+void popPushedRouteOrGo(BuildContext context, String fallbackPath) {
+  if (fallbackPath.isEmpty) return;
+  if (routerCanPop(context)) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      context.pop();
+    } else {
+      Navigator.of(context).pop();
+    }
+    return;
+  }
+  final router = GoRouter.maybeOf(context);
+  if (router == null) return;
+  if (goRouterVisiblePath(router) != fallbackPath) {
     context.go(fallbackPath);
   }
 }

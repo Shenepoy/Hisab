@@ -1,0 +1,134 @@
+[
+  {
+    "name": "Al Rajhi POS purchase (Arabic)",
+    "sender": "com.alrajhibank.retail",
+    "body": "شراء نقاط البيع\nمدى 1234*\nمبلغ: 85.50 ر.س\nلدى: PANDA HYPER\nفي: RIYADH\n2026-03-14 18:42",
+    "expect": {
+      "amountCents": 8550,
+      "currencyCode": "SAR",
+      "cardLastFour": "1234",
+      "merchantContains": "panda",
+      "intent": "expense",
+      "minConfidence": 0.7
+    }
+  },
+  {
+    "name": "SNB international purchase with conversion",
+    "sender": "com.alahli.mobile",
+    "body": " شراء نقاط البيع دولية\nفيزا\nالمبلغ100 MYR (94.83 SAR)  الصرف ≈ 0.9483\nالرصيد 959.97\nلدى: SUNWAY LOST WORLD WATER\n2026-05-30 06:12",
+    "expect": {
+      "amountCents": 10000,
+      "currencyCode": "MYR",
+      "convertedAmountCents": 9483,
+      "convertedCurrencyCode": "SAR",
+      "merchantContains": "sunway",
+      "intent": "expense",
+      "minConfidence": 0.8
+    }
+  },
+  {
+    "name": "STC Pay outgoing transfer",
+    "sender": "sa.com.stcpay",
+    "body": "تم تحويل 250.00 ر.س إلى أحمد محمد\nالرصيد المتاح 1,200.00 ر.س",
+    "expect": {
+      "amountCents": 25000,
+      "currencyCode": "SAR",
+      "intent": "transfer_out"
+    }
+  },
+  {
+    "name": "Riyad Bank salary credit",
+    "sender": "com.riyadbank.mobile",
+    "body": "Salary credited to your account ****5678\nAmount: SAR 12,500.00\nDate: 27/08/2026",
+    "expect": {
+      "amountCents": -1250000,
+      "currencyCode": "SAR",
+      "cardLastFour": "5678",
+      "intent": "income"
+    }
+  },
+  {
+    "name": "Emirates NBD card purchase (English)",
+    "sender": "com.emiratesnbd.android",
+    "body": "Purchase of AED 149.00 at CARREFOUR DUBAI with card ending 9012 on 02/09/2026 14:05.",
+    "expect": {
+      "amountCents": 14900,
+      "currencyCode": "AED",
+      "cardLastFour": "9012",
+      "merchantContains": "carrefour",
+      "intent": "expense",
+      "minConfidence": 0.7
+    }
+  },
+  {
+    "name": "ADCB refund",
+    "sender": "com.adcb.bank",
+    "body": "Refund of AED 75.00 from NOON.COM has been credited to card *3344.",
+    "expect": {
+      "amountCents": -7500,
+      "currencyCode": "AED",
+      "cardLastFour": "3344",
+      "intent": "refund"
+    }
+  },
+  {
+    "name": "Alinma ATM cash withdrawal",
+    "sender": "com.alinma",
+    "body": "سحب نقدي\nمدى 7788*\nمبلغ 500.00 ريال\nصراف آلي الرياض\n2026-01-10 09:15",
+    "expect": {
+      "amountCents": 50000,
+      "currencyCode": "SAR",
+      "cardLastFour": "7788",
+      "intent": "cash_withdrawal"
+    }
+  },
+  {
+    "name": "PayPal payment (USD)",
+    "sender": "com.paypal.android.p2pmobile",
+    "body": "You paid $19.99 USD to Spotify AB",
+    "expect": {
+      "amountCents": 1999,
+      "currencyCode": "USD",
+      "merchantContains": "spotify",
+      "intent": "expense"
+    }
+  },
+  {
+    "name": "SABB fee",
+    "sender": "com.sabb.mobile",
+    "body": "Service charge of SAR 25.00 debited from account ending 4455.",
+    "expect": {
+      "amountCents": 2500,
+      "currencyCode": "SAR",
+      "cardLastFour": "4455",
+      "intent": "fee"
+    }
+  },
+  {
+    "name": "Bank OTP is skipped",
+    "sender": "com.bsf.retail",
+    "body": "Your OTP is 482915 for a purchase of SAR 300.00. Do not share this code.",
+    "expect": {
+      "skipReason": "otp"
+    }
+  },
+  {
+    "name": "Arabic OTP is skipped",
+    "sender": "com.albilad",
+    "body": "رمز التحقق الخاص بك هو 553210 لعملية شراء بمبلغ 120.00 ر.س",
+    "expect": {
+      "skipReason": "otp"
+    }
+  },
+  {
+    "name": "Balance enquiry without transaction amount label",
+    "sender": "com.anb.mobile",
+    "body": "Dear customer, your available balance is SAR 4,320.15.",
+    "expect": {
+      "amountCents": 432015,
+      "currencyCode": "SAR",
+      "maxConfidence": 0.6
+    },
+    "note": "A bare balance still parses, but must stay below the high-confidence gate so it never auto-confirms."
+  }
+]

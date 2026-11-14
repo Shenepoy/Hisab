@@ -1,19 +1,22 @@
 import 'package:currency_picker/currency_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
+import '../providers/group_invite_provider.dart';
+import '../widgets/create_invite_sheet.dart';
 import '../widgets/group_color_picker.dart';
-import '../widgets/group_section_header.dart';
 import '../widgets/settlement_method_picker.dart';
 import '../utils/group_icon_utils.dart';
+import '../../../core/auth/auth_providers.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
+import '../../../core/database/database_providers.dart';
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/navigation/nav_back.dart';
@@ -23,18 +26,19 @@ import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/services/settle_up_service.dart';
-import '../../../core/settings/providers/settings_framework_providers.dart';
-import '../../../core/theme/accent_style.dart';
+import '../../../core/telemetry/telemetry_service.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
+import '../../../core/utils/error_report_helper.dart';
 import '../../../core/utils/form_validators.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/participant_avatar.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
+
+import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 
 class GroupSettingsPage extends ConsumerStatefulWidget {
   final String groupId;
@@ -90,7 +94,8 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
             if (!didPop) popOrGo(context, groupPath);
           },
           child: Scaffold(
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -118,8 +123,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       activeParticipantsByGroupProvider(widget.groupId),
     );
     final expensesAsync = ref.watch(expensesByGroupProvider(widget.groupId));
-    const localOnly = true;
-    const myRoleAsync = AsyncValue<GroupRole?>.data(null);
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
+    final myRoleAsync = localOnly
+        ? const AsyncValue.data(null)
+        : ref.watch(myRoleInGroupProvider(widget.groupId));
     final localArchivedIdsAsync = ref.watch(locallyArchivedGroupIdsProvider);
 
     return groupAsync.when(
@@ -145,7 +152,8 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 if (!didPop) popOrGo(context, groupPath);
               },
               child: Scaffold(
-                appBar: ContentAlignedAppBar(
+                appBar: SafaehContentAlignedAppBar.forContentArea(
+                  context,
                   contentAreaWidth: layoutConstraints.maxWidth,
                   leading: IconButton(
                     icon: const Icon(Icons.arrow_back),
@@ -156,14 +164,15 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                         .tr(),
                   ),
                 ),
-                body: ConstrainedContent(
+                body: SafaehContentBand(
+                  railAware: true,
                   child: ListView(
                     padding: const EdgeInsets.symmetric(
                       horizontal: ThemeConfig.spacingM,
                       vertical: ThemeConfig.spacingS,
                     ),
                     children: [
-                      // ── Group Header ──
+                      // ── Group Profile Header ──
                       _buildProfileHeader(
                         context,
                         group,
@@ -182,6 +191,13 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                             context,
                             group,
                             expensesAsync,
+                            ref,
+                            canEditSettings: canEditSettings,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildExpenseCurrencyRow(
+                            context,
+                            group,
                             ref,
                             canEditSettings: canEditSettings,
                           ),
@@ -295,6 +311,106 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                       if (!group.isPersonal && canEditSettings)
                         const SizedBox(height: ThemeConfig.spacingL),
 
+                      // ── Permissions Section (online only, group only) ──
+                      if (!localOnly && !group.isPersonal)
+                        myRoleAsync.when(
+                          data: (myRole) {
+                            final isOwnerOrAdmin =
+                                myRole == GroupRole.owner ||
+                                myRole == GroupRole.admin;
+                            if (!isOwnerOrAdmin || group.ownerId == null) {
+                              return const SizedBox.shrink();
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: ThemeConfig.spacingL),
+                                _buildSection(
+                                  context,
+                                  title: 'group_permissions'.tr(),
+                                  children: [
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text('allow_add_expense'.tr()),
+                                      value: group.allowMemberAddExpense,
+                                      onChanged: _saving
+                                          ? null
+                                          : (v) => _onPermissionChanged(
+                                              ref,
+                                              group,
+                                              allowMemberAddExpense: v,
+                                            ),
+                                    ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text('allow_change_settings'.tr()),
+                                      value: group.allowMemberChangeSettings,
+                                      onChanged: _saving
+                                          ? null
+                                          : (v) => _onPermissionChanged(
+                                              ref,
+                                              group,
+                                              allowMemberChangeSettings: v,
+                                            ),
+                                    ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        'allow_expense_as_other'.tr(),
+                                      ),
+                                      value:
+                                          group.allowExpenseAsOtherParticipant,
+                                      onChanged: _saving
+                                          ? null
+                                          : (v) => _onPermissionChanged(
+                                              ref,
+                                              group,
+                                              allowExpenseAsOtherParticipant: v,
+                                            ),
+                                    ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        'allow_settle_for_others'.tr(),
+                                      ),
+                                      value: group.allowMemberSettleForOthers,
+                                      onChanged: _saving
+                                          ? null
+                                          : (v) => _onPermissionChanged(
+                                              ref,
+                                              group,
+                                              allowMemberSettleForOthers: v,
+                                            ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                          loading: () => const SizedBox.shrink(),
+                          error: (_, _) => const SizedBox.shrink(),
+                        ),
+
+                      // ── Invite Section (online only, owner/admin, group only) ──
+                      if (!localOnly && !group.isPersonal)
+                        myRoleAsync.when(
+                          data: (myRole) {
+                            final isOwnerOrAdmin =
+                                myRole == GroupRole.owner ||
+                                myRole == GroupRole.admin;
+                            if (!isOwnerOrAdmin) return const SizedBox.shrink();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: ThemeConfig.spacingL),
+                                _buildInviteSection(context, ref),
+                              ],
+                            );
+                          },
+                          loading: () => const SizedBox.shrink(),
+                          error: (_, _) => const SizedBox.shrink(),
+                        ),
+
                       // ── Danger Zone ──
                       const SizedBox(height: ThemeConfig.spacingXL),
                       localArchivedIdsAsync.when(
@@ -340,6 +456,11 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         body: const Center(child: CircularProgressIndicator()),
       ),
       error: (e, st) {
+        sendErrorTelemetryIfOnline(
+          ref,
+          message: e.toString(),
+          details: e.toString(),
+        );
         return _settingsShell(
           context,
           title: 'list_settings'.tr(),
@@ -358,7 +479,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // Group Header
+  // Profile Header
   // ═══════════════════════════════════════════════════════════════════════════
 
   Widget _buildProfileHeader(
@@ -382,9 +503,9 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         horizontal: ThemeConfig.spacingM,
         vertical: ThemeConfig.spacingM,
       ),
-      decoration: AccentSurfaces.panel(
+      decoration: SafaehAccentSurfaces.panel(
         colorScheme,
-        subtle: context.subtleAccents,
+        subtle: context.safaehSubtleAccents,
         accentContainer: group.color != null
             ? Color(group.color!).withValues(alpha: 0.35)
             : colorScheme.primaryContainer,
@@ -403,20 +524,12 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
             child: Stack(
               alignment: AlignmentDirectional.bottomEnd,
               children: [
-                CircleAvatar(
+                SafaehGlyphAvatar(
                   radius: 30,
+                  icon: iconData,
+                  letter: group.name,
                   backgroundColor: avatarColor,
-                  child: iconData != null
-                      ? Icon(iconData, size: 30, color: avatarFg)
-                      : Text(
-                          group.name.isNotEmpty
-                              ? group.name[0].toUpperCase()
-                              : '?',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: avatarFg,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                  foregroundColor: avatarFg,
                 ),
                 if (canEditSettings)
                   Container(
@@ -451,7 +564,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                   child: Row(
                     children: [
                       Flexible(
-                        child: UserText(
+                        child: SafaehUserText(
                           group.name,
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
@@ -503,7 +616,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GroupSectionHeader(
+        SafaehSectionHeader(
           label: title,
           trailing: trailing,
           barColor: titleColor,
@@ -577,7 +690,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     final isTablet = LayoutBreakpoints.isTabletOrWider(context);
     final result = await showResponsiveSheet<String?>(
       context: context,
-      title: isTablet ? 'my_budget'.tr() : null,
+      title: 'my_budget'.tr(),
       maxHeight: MediaQuery.of(context).size.height * 0.5,
       isScrollControlled: true,
       centerInFullViewport: true,
@@ -585,7 +698,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         builder: (ctx) => buildSheetShell(
           ctx,
           title: 'my_budget'.tr(),
-          showTitleInBody: !isTablet,
+          showTitleInBody: false,
           body: _BudgetSheetBody(
             key: bodyKey,
             initialValue: initialValue,
@@ -646,7 +759,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           'Group setting: budget_updated groupId=${widget.groupId} '
           'budgetCents=${newBudgetCents ?? "cleared"}',
         );
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess('budget_updated'.tr());
         }
@@ -693,9 +805,24 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    CurrencyHelpers.displayLabel(currency),
-                    style: theme.textTheme.bodyLarge,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        CurrencyHelpers.displayLabel(currency),
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        (group.isPersonal
+                                ? 'list_totals_currency_hint'
+                                : 'group_totals_currency_hint')
+                            .tr(),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ] else ...[
@@ -732,6 +859,8 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       centerInFullViewport: true,
       onSelect: (Currency currency) async {
         if (currency.code == group.currencyCode) return;
+        final overrideMatches =
+            group.defaultExpenseCurrencyCode?.toUpperCase() == currency.code;
         if (!sheetContext.mounted) return;
 
         try {
@@ -741,13 +870,13 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 .update(
                   group.copyWith(
                     currencyCode: currency.code,
+                    clearDefaultExpenseCurrencyCode: overrideMatches,
                     updatedAt: DateTime.now(),
                   ),
                 );
             Log.info(
               'Currency changed: groupId=${widget.groupId} currency=${currency.code}',
             );
-            ref.invalidate(futureGroupProvider(widget.groupId));
             if (sheetContext.mounted) {
               sheetContext.showSuccess('group_currency_updated'.tr());
             }
@@ -760,6 +889,162 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         }
       },
     );
+  }
+
+  Widget _buildExpenseCurrencyRow(
+    BuildContext context,
+    Group group,
+    WidgetRef ref, {
+    required bool canEditSettings,
+  }) {
+    final theme = Theme.of(context);
+    final override = group.defaultExpenseCurrencyCode;
+    final currency = override == null
+        ? null
+        : CurrencyHelpers.fromCode(override);
+    final sameLabel = 'expense_currency_same'.tr(
+      namedArgs: {'currency': group.currencyCode},
+    );
+    final valueLabel = currency != null
+        ? CurrencyHelpers.displayLabel(currency)
+        : sameLabel;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _saving || !canEditSettings
+            ? null
+            : () => _onExpenseCurrencyTap(context, group, ref),
+        borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: theme.colorScheme.outline),
+            borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
+          ),
+          child: Row(
+            children: [
+              if (currency != null)
+                Text(
+                  CurrencyUtils.currencyToEmoji(currency),
+                  style: const TextStyle(fontSize: 24),
+                )
+              else
+                Icon(
+                  Icons.payments_outlined,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'expense_currency'.tr(),
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(valueLabel, style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      'expense_currency_hint'.tr(
+                        namedArgs: {'currency': group.currencyCode},
+                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (override != null && canEditSettings)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: _saving
+                              ? null
+                              : () => _setExpenseCurrency(
+                                  context,
+                                  group,
+                                  ref,
+                                  null,
+                                ),
+                          child: Text(
+                            (group.isPersonal
+                                    ? 'use_list_currency'
+                                    : 'use_group_currency')
+                                .tr(),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onExpenseCurrencyTap(
+    BuildContext sheetContext,
+    Group group,
+    WidgetRef ref,
+  ) async {
+    if (!sheetContext.mounted) return;
+    final stored = ref.read(favoriteCurrenciesProvider);
+    final favorites = CurrencyHelpers.getEffectiveFavorites(stored);
+    CurrencyHelpers.showPicker(
+      context: sheetContext,
+      favorite: favorites,
+      centerInFullViewport: true,
+      title: 'expense_currency'.tr(),
+      onSelect: (Currency currency) {
+        final next = currency.code == group.currencyCode ? null : currency.code;
+        _setExpenseCurrency(sheetContext, group, ref, next);
+      },
+    );
+  }
+
+  Future<void> _setExpenseCurrency(
+    BuildContext context,
+    Group group,
+    WidgetRef ref,
+    String? currencyCode,
+  ) async {
+    final current = group.defaultExpenseCurrencyCode;
+    if (currencyCode == current) return;
+    if (currencyCode == null && current == null) return;
+    try {
+      await _withSaving(() async {
+        await ref
+            .read(groupRepositoryProvider)
+            .update(
+              group.copyWith(
+                defaultExpenseCurrencyCode: currencyCode,
+                clearDefaultExpenseCurrencyCode: currencyCode == null,
+                updatedAt: DateTime.now(),
+              ),
+            );
+        Log.info(
+          'Expense currency changed: groupId=${widget.groupId} '
+          'currency=${currencyCode ?? group.currencyCode}',
+        );
+        if (context.mounted) {
+          context.showSuccess('expense_currency_updated'.tr());
+        }
+      });
+    } catch (e, st) {
+      Log.warning('Expense currency change failed', error: e, stackTrace: st);
+      if (context.mounted) context.showError('generic_error'.tr());
+    }
   }
 
   Widget _buildTreasurerContent(
@@ -836,7 +1121,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: UserText(
+                        child: SafaehUserText(
                           selected.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -857,6 +1142,11 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       loading: () => const CircularProgressIndicator(),
       error: (e, st) {
         Log.warning('Group settings load error', error: e, stackTrace: st);
+        sendErrorTelemetryIfOnline(
+          ref,
+          message: e.toString(),
+          details: e.toString(),
+        );
         return ErrorContentWidget(
           titleKey: 'generic_error',
           message: e.toString(),
@@ -906,6 +1196,100 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
   // ═══════════════════════════════════════════════════════════════════════════
   // Danger Zone
   // ═══════════════════════════════════════════════════════════════════════════
+  // Invite section – inline preview + manage button
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildInviteSection(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final invitesAsync = ref.watch(invitesByGroupProvider(widget.groupId));
+
+    return _buildSection(
+      context,
+      title: 'invite_links'.tr(),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.add, size: 20),
+            tooltip: 'create_invite'.tr(),
+            onPressed: () =>
+                showCreateInviteSheet(context, ref, widget.groupId),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+      children: [
+        invitesAsync.when(
+          data: (invites) {
+            if (invites.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: ThemeConfig.spacingS,
+                ),
+                child: Text(
+                  'invite_empty'.tr(),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              );
+            }
+
+            // Show up to 3 most recent active invites
+            final sorted = List.of(invites)
+              ..sort((a, b) {
+                final aActive = a.status == InviteStatus.active ? 0 : 1;
+                final bActive = b.status == InviteStatus.active ? 0 : 1;
+                if (aActive != bActive) return aActive.compareTo(bActive);
+                return b.createdAt.compareTo(a.createdAt);
+              });
+            final preview = sorted.take(3).toList();
+
+            return Column(
+              children: [
+                ...preview.map((invite) => _InvitePreviewTile(invite: invite)),
+                if (invites.length > 3)
+                  Padding(
+                    padding: const EdgeInsets.only(top: ThemeConfig.spacingXS),
+                    child: Text(
+                      'invite_and_more'.tr(args: ['${invites.length - 3}']),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+          loading: () => const Padding(
+            padding: EdgeInsets.all(8.0),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          ),
+          error: (_, _) => const SizedBox.shrink(),
+        ),
+        const SizedBox(height: ThemeConfig.spacingS),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () =>
+                context.push(RoutePaths.groupInvites(widget.groupId)),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: Text('invite_manage_all'.tr()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
 
   Widget _buildDangerZone(
     BuildContext context,
@@ -923,7 +1307,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     final List<Widget> actions = [];
 
     if (group.isPersonal) {
-      // Personal: archive, delete, or share as group.
+      // Personal: Archive (if online), Delete, Share as group only
       if (!localOnly) {
         myRoleAsync.whenData((myRole) {
           if (myRole == GroupRole.owner) {
@@ -1197,7 +1581,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         Log.info(
           'Group setting: name_updated groupId=${widget.groupId} name="$newName"',
         );
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess(
             (group.isPersonal ? 'list_name_updated' : 'group_name_updated')
@@ -1246,16 +1629,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!LayoutBreakpoints.isTabletOrWider(context)) ...[
-                      Text(
-                        'change_icon_color'.tr(),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: ThemeConfig.spacingL),
-                    ],
                     // Icon grid
                     Text(
                       'wizard_icon_label'.tr(),
@@ -1392,7 +1765,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
               ),
             );
         Log.info('Group setting: icon_color_updated groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess('group_icon_color_updated'.tr());
         }
@@ -1425,7 +1797,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         Log.info(
           'Settlement method changed: groupId=${widget.groupId} method=$method',
         );
-        ref.invalidate(futureGroupProvider(widget.groupId));
       });
     } catch (e, st) {
       Log.warning('Settlement method change failed', error: e, stackTrace: st);
@@ -1451,7 +1822,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         Log.info(
           'Treasurer changed: groupId=${widget.groupId} treasurerId=$treasurerId',
         );
-        ref.invalidate(futureGroupProvider(widget.groupId));
       });
     } catch (e, st) {
       Log.warning('Treasurer change failed', error: e, stackTrace: st);
@@ -1474,7 +1844,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
             .read(groupRepositoryProvider)
             .freezeSettlement(widget.groupId, snapshot);
         Log.info('Settlement frozen: groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
       });
     } catch (e, st) {
       Log.warning('Settlement freeze failed', error: e, stackTrace: st);
@@ -1488,7 +1857,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
             .read(groupRepositoryProvider)
             .unfreezeSettlement(widget.groupId);
         Log.info('Settlement unfrozen: groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
       });
     } catch (e, st) {
       Log.warning('Settlement unfreeze failed', error: e, stackTrace: st);
@@ -1526,7 +1894,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         Log.info(
           'Group setting: permissions_updated groupId=${widget.groupId}',
         );
-        ref.invalidate(futureGroupProvider(widget.groupId));
       });
     } catch (e, st) {
       Log.warning('Permission change failed', error: e, stackTrace: st);
@@ -1548,7 +1915,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 updatedAt: DateTime.now(),
               ),
             );
-        ref.invalidate(futureGroupProvider(widget.groupId));
         Log.info(
           'Household counting changed: groupId=${widget.groupId} enabled=$enabled',
         );
@@ -1580,7 +1946,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
               group.copyWith(isPersonal: false, updatedAt: DateTime.now()),
             );
         Log.info('Group setting: share_as_group groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess('share_as_group_done'.tr());
         }
@@ -1606,13 +1971,20 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     if (ok != true || !context.mounted) return;
     try {
       await _withSaving(() async {
+        final invites = await ref
+            .read(groupInviteRepositoryProvider)
+            .listByGroup(widget.groupId);
+        for (final invite in invites) {
+          if (invite.status == InviteStatus.active) {
+            await ref.read(groupInviteRepositoryProvider).revoke(invite.id);
+          }
+        }
         await ref
             .read(groupRepositoryProvider)
             .update(
               group.copyWith(isPersonal: true, updatedAt: DateTime.now()),
             );
         Log.info('Group setting: use_as_personal groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess('use_as_personal_done'.tr());
         }
@@ -1654,9 +2026,12 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         await ref
             .read(groupMemberRepositoryProvider)
             .transferOwnership(widget.groupId, chosen);
-        ref.invalidate(futureGroupProvider(widget.groupId));
-        ref.invalidate(membersByGroupProvider(widget.groupId));
-        ref.invalidate(myRoleInGroupProvider(widget.groupId));
+        if (!ref.read(effectiveLocalOnlyProvider)) {
+          await ref.read(dataSyncServiceProvider.notifier).syncNow();
+        }
+        TelemetryService.sendEvent('ownership_transferred', {
+          'groupId': widget.groupId,
+        }, enabled: ref.read(telemetryEnabledProvider));
         if (context.mounted) {
           context.showSuccess('ownership_transferred'.tr());
         }
@@ -1713,7 +2088,6 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       await _withSaving(() async {
         await ref.read(groupRepositoryProvider).unarchive(widget.groupId);
         Log.info('Group setting: unarchived groupId=${widget.groupId}');
-        ref.invalidate(futureGroupProvider(widget.groupId));
         if (context.mounted) {
           context.showSuccess(
             (isPersonal ? 'list_unarchived' : 'group_unarchived').tr(),
@@ -1819,8 +2193,15 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     if (ok != true || !context.mounted) return;
     try {
       await _withSaving(() async {
-        await _preserveHouseholdBeforeLeave(ref);
+        if (!ref.read(authServiceProvider).isDeviceGuest) {
+          await _preserveHouseholdBeforeLeave(ref);
+        }
         await ref.read(groupMemberRepositoryProvider).leave(widget.groupId);
+        TelemetryService.sendEvent('member_left', {
+          'groupId': widget.groupId,
+        }, enabled: ref.read(telemetryEnabledProvider));
+        // Trigger immediate sync so the groups list reflects the change
+        await ref.read(dataSyncServiceProvider.notifier).syncNow();
         // Farewell overlay on the way home (no participant id on this path).
         await fireCelebration(ref, CelebrationKind.personLeft);
         if (context.mounted) context.go(RoutePaths.home);
@@ -1910,6 +2291,97 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           .read(participantRepositoryProvider)
           .update(child.copyWith(clearParentParticipantId: true));
     }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Compact invite preview tile for the settings page
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _InvitePreviewTile extends StatelessWidget {
+  final GroupInvite invite;
+  const _InvitePreviewTile({required this.invite});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final displayLabel = invite.label?.isNotEmpty == true
+        ? invite.label!
+        : 'invite_untitled'.tr();
+
+    Color statusColor;
+    String statusText;
+    switch (invite.status) {
+      case InviteStatus.active:
+        statusColor = theme.colorScheme.primary;
+        statusText = 'invite_status_active'.tr();
+        break;
+      case InviteStatus.expired:
+        statusColor = theme.colorScheme.onSurfaceVariant;
+        statusText = 'invite_status_expired'.tr();
+        break;
+      case InviteStatus.maxedOut:
+        statusColor = theme.colorScheme.tertiary;
+        statusText = 'invite_status_maxed'.tr();
+        break;
+      case InviteStatus.revoked:
+        statusColor = theme.colorScheme.error;
+        statusText = 'invite_status_revoked'.tr();
+        break;
+    }
+
+    final usageText = invite.maxUses != null
+        ? '${invite.useCount}/${invite.maxUses}'
+        : '${invite.useCount}';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(Icons.link, size: 16, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: invite.label?.isNotEmpty == true
+                ? SafaehUserText(
+                    invite.label!,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : Text(
+                    displayLabel,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: statusColor.withAlpha(25),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              statusText,
+              style: theme.textTheme.labelSmall?.copyWith(color: statusColor),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.people_outline,
+            size: 14,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 2),
+          Text(
+            usageText,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -2,44 +2,58 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:currency_picker/currency_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hisab_backend/hisab_backend.dart';
 import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:safaeh/safaeh.dart';
 
 import '../../../core/receipt/receipt_image_compress.dart';
+import '../../../core/receipt/receipt_image_cache.dart';
 import '../../../core/receipt/receipt_ocr.dart';
 import '../../../core/receipt/receipt_scan_capability.dart';
 import '../../../core/receipt/receipt_scan_service.dart';
+import '../../../core/receipt/on_device_ai_quota.dart';
+import '../../../core/receipt/receipt_storage_upload.dart';
 import '../../../core/platform_utils.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/permission_service.dart';
+import '../../../core/auth/auth_providers.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
 import '../../../core/repository/repository_providers.dart';
+import '../../../core/services/exchange_rate_service.dart';
 import '../../../core/services/household_service.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/layout_breakpoints.dart';
+import '../../../core/telemetry/telemetry_service.dart';
 import '../../../core/layout/responsive_sheet.dart';
+import '../../../core/navigation/last_route_restore.dart';
 import '../../../core/navigation/nav_back.dart';
+import '../../../core/navigation/nav_back_scope.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/utils/currency_helpers.dart';
+import '../../../core/utils/error_report_helper.dart';
 import '../../../core/utils/form_validators.dart';
 import '../../../core/widgets/error_content.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/widgets/expandable_section.dart';
+import '../../../core/widgets/map/expense_location_picker_page.dart';
 import '../../../core/widgets/participant_avatar.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
-import '../../balance/providers/balance_provider.dart';
+import 'package:hisab/core/settings/settings_definitions.dart';
+
+import '../../billing/providers/billing_gate_provider.dart';
+import '../../billing/widgets/billing_plus_card.dart';
+import '../../groups/providers/group_member_provider.dart';
 import '../../groups/providers/groups_provider.dart';
 import '../camera/receipt_camera_debug.dart';
 import '../camera/show_receipt_camera.dart';
@@ -52,6 +66,7 @@ import '../widgets/expense_title_section.dart';
 import '../widgets/date_time_picker_dialog.dart';
 import '../widgets/expense_photo_gallery.dart';
 import '../widgets/expense_form_photos_section.dart';
+import '../widgets/expense_location_section.dart';
 import '../widgets/expense_split_section.dart';
 import '../../../domain/domain.dart';
 
@@ -128,6 +143,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
   /// One soft retry when group stream briefly yields null (e.g. after camera kill).
   bool _nullGroupRetryDone = false;
 
+  ExpenseLocation? _location;
+  bool _locating = false;
+  bool _locationTouched = false;
+
   String get _formBackPath {
     final expenseId = widget.expenseId;
     if (expenseId != null) {
@@ -157,9 +176,6 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       value: _splitType,
     );
     _initExchangeAmountListener();
-    if (widget.expenseId != null) {
-      _loadExpenseForEdit();
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       seedParentHistoryForBrowserBack(
@@ -169,23 +185,16 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       );
       // Backup if the first build had no ModalRoute yet.
       ensureRouteReady(context, onReady: _recoverLostPickerImage);
+      _maybeAutoLocate();
     });
   }
 
-  Future<void> _loadExpenseForEdit() async {
-    final expense = await ref
-        .read(expenseRepositoryProvider)
-        .getById(widget.expenseId!);
-    if (!mounted || expense == null || expense.groupId != widget.groupId) {
-      return;
-    }
-    final group = await ref
-        .read(groupRepositoryProvider)
-        .getById(widget.groupId);
-    final participants = await ref
-        .read(participantRepositoryProvider)
-        .getByGroupId(widget.groupId);
-    if (!mounted) return;
+  void _applyExpenseForEdit(
+    Expense expense,
+    Group? group,
+    List<Participant> participants,
+  ) {
+    if (_editLoaded || expense.groupId != widget.groupId) return;
     _loadedHouseholdSnapshot = HouseholdSplitSnapshot.fromJsonString(
       expense.householdSplitSnapshotJson,
     );
@@ -201,12 +210,17 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
         _exchangeRateController.text = expense.exchangeRate.toStringAsFixed(4);
       }
       if (expense.baseAmountCents != null) {
-        _baseAmountController.text = (expense.baseAmountCents! / 100)
-            .toStringAsFixed(2);
+        _baseAmountController.text = CurrencyHelpers.formatMinorAsMajorInput(
+          expense.baseAmountCents!,
+          group?.currencyCode ?? expense.currencyCode,
+        );
       }
       _titleController.text = expense.title;
       _descriptionController.text = expense.description ?? '';
-      _amountController.text = (expense.amountCents / 100).toStringAsFixed(2);
+      _amountController.text = CurrencyHelpers.formatMinorAsMajorInput(
+        expense.amountCents,
+        expense.currencyCode,
+      );
       _date = expense.date.toLocal();
       _payerParticipantId = expense.payerParticipantId;
       _transactionType =
@@ -235,8 +249,11 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           } else {
             final units =
                 _loadedHouseholdSnapshot?.includedUnitCounts[entry.key] ?? 1;
-            _customSplitValues[entry.key] = (entry.value / units / 100)
-                .toStringAsFixed(2);
+            _customSplitValues[entry.key] =
+                CurrencyHelpers.formatMinorAsMajorInput(
+                  units <= 1 ? entry.value : (entry.value / units).round(),
+                  expense.currencyCode,
+                );
           }
         }
       } else if (expense.splitType == SplitType.parts && total > 0) {
@@ -259,7 +276,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           desc: TextEditingController(text: item.description),
           amount: TextEditingController(
             text: item.amountCents > 0
-                ? (item.amountCents / 100).toStringAsFixed(2)
+                ? CurrencyHelpers.formatMinorAsMajorInput(
+                    item.amountCents,
+                    _currencyCode,
+                  )
                 : '',
           ),
         ));
@@ -268,9 +288,60 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       for (final url in expense.effectiveImageUrls) {
         _expenseImages.add((bytes: null, url: url));
       }
+      _location = expense.location;
       _editLoaded = true;
     });
     _amountController.addListener(_amountListener);
+  }
+
+  void _maybeAutoLocate() {
+    if (widget.expenseId != null) return;
+    if (!ref.read(expenseFormAutoLocationProvider)) return;
+    _locateFromDevice(silent: true);
+  }
+
+  Future<void> _locateFromDevice({required bool silent}) async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    if (!silent) {
+      final granted = await PermissionService.requestForegroundLocation(
+        context,
+      );
+      if (!granted) {
+        if (mounted) {
+          setState(() => _locating = false);
+          context.showToast('expense_location_permission_denied'.tr());
+        }
+        return;
+      }
+    }
+    final loc = await ref.read(locationServiceProvider).currentLocation();
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (loc == null) {
+      if (!silent) {
+        context.showToast('expense_location_permission_denied'.tr());
+      }
+      return;
+    }
+    if (silent && (_locationTouched || _location != null)) return;
+    setState(() {
+      _location = loc;
+      if (!silent) _locationTouched = true;
+    });
+  }
+
+  Future<void> _pickLocationOnMap() async {
+    final result = await Navigator.of(context).push<ExpenseLocation>(
+      MaterialPageRoute(
+        builder: (_) => ExpenseLocationPickerPage(initial: _location),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _location = result;
+      _locationTouched = true;
+    });
   }
 
   @override
@@ -307,7 +378,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
             desc: TextEditingController(text: item.description),
             amount: TextEditingController(
               text: item.amountCents > 0
-                  ? (item.amountCents / 100).toStringAsFixed(2)
+                  ? CurrencyHelpers.formatMinorAsMajorInput(
+                      item.amountCents,
+                      _currencyCode,
+                    )
                   : '',
             ),
           ),
@@ -319,7 +393,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: AccentSurfaces.flatPanel(Theme.of(context).colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(Theme.of(context).colorScheme),
       child: child,
     );
   }
@@ -342,6 +416,8 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           if (_isDifferentCurrency) {
             _fetchLiveRate();
           } else {
+            _rateFetchGeneration++;
+            _fetchingRate = false;
             _exchangeRate = 1.0;
             _exchangeRateController.clear();
             _baseAmountController.clear();
@@ -351,10 +427,17 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
     );
   }
 
+  int _amountMinorFromField() =>
+      CurrencyHelpers.parseMajorToMinor(
+        _amountController.text.trim(),
+        _currencyCode,
+      ) ??
+      0;
+
   Future<void> _save() async {
+    if (_fetchingRate) return;
     if (!_formKey.currentState!.validate()) return;
-    final amountText = _amountController.text.trim();
-    final amount = (double.tryParse(amountText) ?? 0) * 100;
+    final amount = _amountMinorFromField().toDouble();
     if (amount <= 0) {
       context.showToast('amount_positive'.tr());
       return;
@@ -382,10 +465,11 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
     _householdMode =
         group.householdCountingEnabled ||
         (_initialExpense != null && hasHouseholdSnapshot);
+    final localOnly = ref.read(effectiveLocalOnlyProvider);
+    final myRole = await ref.read(myRoleInGroupProvider(widget.groupId).future);
     if (!mounted) return;
-    // Local groups have no account roles. Every local participant can manage
-    // the records stored on this device.
-    const isOwnerOrAdmin = true;
+    final isOwnerOrAdmin =
+        localOnly || myRole == GroupRole.owner || myRole == GroupRole.admin;
     final canAddExpense = isOwnerOrAdmin || group.allowMemberAddExpense;
     if (!canAddExpense) {
       context.showToast('add_expense_restricted'.tr());
@@ -395,8 +479,32 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       context.showToast('add_expense_blocked_archived'.tr());
       return;
     }
-    const restrictPayerToSelf = false;
-    final myParticipantId = participants.first.id;
+    if (_initialExpense == null &&
+        !await confirmPlusGatedMutation(
+          context,
+          ref,
+          action: PlusGateAction.addExpense,
+          groupId: widget.groupId,
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final restrictPayerToSelf =
+        !group.allowExpenseAsOtherParticipant && !isOwnerOrAdmin;
+    final currentUserId = ref.read(authServiceProvider).currentUser?.id;
+    var myParticipantId = participants
+        .where((p) => p.userId == currentUserId)
+        .firstOrNull
+        ?.id;
+    if (myParticipantId == null) {
+      final myMember = await ref.read(
+        myMemberInGroupProvider(widget.groupId).future,
+      );
+      final pid = myMember?.participantId;
+      if (pid != null && participants.any((p) => p.id == pid)) {
+        myParticipantId = pid;
+      }
+    }
     final payerId = restrictPayerToSelf
         ? (myParticipantId ?? participants.first.id)
         : (_payerParticipantId ?? participants.first.id);
@@ -492,7 +600,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
             final text = _customSplitValues[p.id]?.trim() ?? '';
             final value = double.tryParse(text);
             final cents = value != null && value >= 0
-                ? (value * 100 * unitCounts[p.id]!).round()
+                ? (value *
+                          CurrencyHelpers.minorUnitFactor(_currencyCode) *
+                          unitCounts[p.id]!)
+                      .round()
                 : 0;
             sumCents += cents;
             splitShares[p.id] = cents;
@@ -529,19 +640,54 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
         final baseAmountText = _baseAmountController.text.trim();
         final baseAmount = double.tryParse(baseAmountText);
         if (baseAmount != null && baseAmount > 0) {
-          baseAmountCents = (baseAmount * 100).round();
+          baseAmountCents = CurrencyHelpers.parseMajorToMinor(
+            baseAmountText,
+            _groupCurrencyCode,
+          );
         } else {
-          // Fallback: compute from amount and rate
-          baseAmountCents = (amount / _exchangeRate).round();
+          // Rate is major units of the expense currency per 1 group unit.
+          final expenseMajor =
+              amount / CurrencyHelpers.minorUnitFactor(_currencyCode);
+          baseAmountCents =
+              (expenseMajor /
+                      _exchangeRate *
+                      CurrencyHelpers.minorUnitFactor(_groupCurrencyCode))
+                  .round();
         }
       }
 
       final existingExpenseId = _initialExpense?.id ?? '';
+      final localOnly = ref.read(effectiveLocalOnlyProvider);
+      final isOnline = ref.read(connectivityProvider);
+      final shouldUploadPhotos = !localOnly && isOnline;
+
       final List<String> imageUrls = [];
       for (final item in _expenseImages) {
-        // Receipt paths are local app-storage paths. Raw bytes remain in the
-        // form until the local record is saved; no remote upload is attempted.
-        if (item.url != null && item.url!.isNotEmpty) {
+        // Prefer pending bytes (e.g. after rotate) over a stale stored URL.
+        if (item.bytes != null && shouldUploadPhotos) {
+          final uploadId = existingExpenseId.isNotEmpty
+              ? existingExpenseId
+              : '';
+          if (uploadId.isEmpty) {
+            // New expense: upload after create (below). Keep URL fallback.
+            if (item.url != null && item.url!.isNotEmpty) {
+              imageUrls.add(item.url!);
+            }
+            continue;
+          }
+          final url = await uploadExpenseImageBytesToStorage(
+            item.bytes!,
+            widget.groupId,
+            uploadId,
+            fileExt: 'jpg',
+          );
+          if (url != null) {
+            imageUrls.add(url);
+            await warmReceiptImageCacheForUrl(url, item.bytes!, fileExt: 'jpg');
+          } else if (item.url != null && item.url!.isNotEmpty) {
+            imageUrls.add(item.url!);
+          }
+        } else if (item.url != null && item.url!.isNotEmpty) {
           imageUrls.add(item.url!);
         }
       }
@@ -585,10 +731,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
         lineItems: _effectiveLineItemsForSave(),
         imagePath: imagePath,
         imagePaths: imagePaths,
+        location: _location,
       );
       if (_initialExpense != null) {
         await ref.read(expenseRepositoryProvider).update(expense);
-        ref.invalidate(futureExpenseProvider(expense.id));
         Log.info(
           'Expense updated: id=${expense.id} title="${expense.title}" amountCents=${expense.amountCents}',
         );
@@ -605,9 +751,53 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           );
         }
         final id = await ref.read(expenseRepositoryProvider).create(expense);
+        final createdUrls = <String>[];
+        for (final item in _expenseImages) {
+          if (item.bytes != null && shouldUploadPhotos) {
+            final url = await uploadExpenseImageBytesToStorage(
+              item.bytes!,
+              widget.groupId,
+              id,
+              fileExt: 'jpg',
+            );
+            if (url != null) {
+              createdUrls.add(url);
+              await warmReceiptImageCacheForUrl(
+                url,
+                item.bytes!,
+                fileExt: 'jpg',
+              );
+            } else if (item.url != null && item.url!.isNotEmpty) {
+              createdUrls.add(item.url!);
+            }
+          } else if (item.url != null && item.url!.isNotEmpty) {
+            createdUrls.add(item.url!);
+          }
+        }
+        if (createdUrls.isNotEmpty) {
+          await ref
+              .read(expenseRepositoryProvider)
+              .update(
+                expense.copyWith(
+                  id: id,
+                  imagePath: createdUrls.first,
+                  imagePaths: createdUrls,
+                ),
+              );
+        }
         Log.info(
           'Expense created: id=$id groupId=${expense.groupId} title="${expense.title}" amountCents=${expense.amountCents} currencyCode=${expense.currencyCode}',
         );
+        try {
+          unawaited(
+            TelemetryService.sendEvent('expense_created', {
+              'groupId': expense.groupId,
+              'amountCents': expense.amountCents,
+            }, enabled: ref.read(telemetryEnabledProvider)),
+          );
+        } catch (e) {
+          Log.debug('Telemetry expense_created failed', error: e);
+        }
         if (!isTransferExpense && isFirstExpense) {
           await fireCelebration(
             ref,
@@ -616,13 +806,17 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           );
         }
       }
-      ref.invalidate(expensesByGroupProvider(widget.groupId));
-      ref.invalidate(groupBalanceProvider(widget.groupId));
       if (!mounted) return;
       _popForm();
       didPop = true;
     } catch (e, st) {
       Log.warning('Expense save failed', error: e, stackTrace: st);
+      if (mounted &&
+          e is CloudException &&
+          e.kind == CloudErrorKind.quotaExceeded) {
+        context.showError('hisab_plus_limit_reached'.tr());
+        unawaited(showBillingPlusSheet(context, ref));
+      }
     } finally {
       if (!didPop && mounted) setState(() => _saving = false);
     }
@@ -691,7 +885,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
         final value = double.tryParse(text);
         result.add(
           value != null && value >= 0
-              ? (value * 100 * (_householdMode ? _unitCount(p) : 1)).round()
+              ? (value *
+                        CurrencyHelpers.minorUnitFactor(_currencyCode) *
+                        (_householdMode ? _unitCount(p) : 1))
+                    .round()
               : 0,
         );
       }
@@ -707,7 +904,11 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       if (!_includedInSplitIds.contains(p.id)) continue;
       final v = double.tryParse(_customSplitValues[p.id]?.trim() ?? '');
       if (v != null && v >= 0) {
-        sum += (v * 100 * (_householdMode ? _unitCount(p) : 1)).round();
+        sum +=
+            (v *
+                    CurrencyHelpers.minorUnitFactor(_currencyCode) *
+                    (_householdMode ? _unitCount(p) : 1))
+                .round();
       }
     }
     return sum;
@@ -724,877 +925,999 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           ? activeParticipantsByGroupProvider(widget.groupId)
           : participantsByGroupProvider(widget.groupId),
     );
+    final expenseAsync = widget.expenseId != null
+        ? ref.watch(futureExpenseProvider(widget.expenseId!))
+        : null;
+    if (widget.expenseId != null &&
+        !_editLoaded &&
+        expenseAsync != null &&
+        expenseAsync.hasValue &&
+        groupAsync.hasValue &&
+        participantsAsync.hasValue) {
+      final expense = expenseAsync.requireValue;
+      if (expense != null && expense.groupId == widget.groupId) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _editLoaded) return;
+          _applyExpenseForEdit(
+            expense,
+            groupAsync.requireValue,
+            participantsAsync.requireValue,
+          );
+        });
+      }
+    }
 
-    return groupAsync.when(
-      data: (group) {
-        if (group == null) {
-          // Do not auto-pop: a brief null after returning from the camera
-          // (process pressure / provider reload) was kicking users to the group page.
-          if (!_nullGroupRetryDone) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted || _nullGroupRetryDone) return;
-              setState(() => _nullGroupRetryDone = true);
-              Future<void>.delayed(const Duration(milliseconds: 300), () {
-                if (!mounted) return;
-                ref.invalidate(futureGroupProvider(widget.groupId));
+    return NavBackScope(
+      parentPath: _formBackPath,
+      currentPath: _formRoutePath,
+      child: groupAsync.when(
+        data: (group) {
+          if (group == null) {
+            // Do not auto-pop: a brief null after returning from the camera
+            // (process pressure / provider reload) was kicking users to the group page.
+            if (!_nullGroupRetryDone) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || _nullGroupRetryDone) return;
+                setState(() => _nullGroupRetryDone = true);
+                Future<void>.delayed(const Duration(milliseconds: 300), () {
+                  if (!mounted) return;
+                  ref.invalidate(futureGroupProvider(widget.groupId));
+                });
               });
-            });
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
+              return Scaffold(
+                appBar: AppBar(
+                  leading: NavBackButton(parentPath: _formBackPath),
+                ),
+                body: const Center(child: CircularProgressIndicator()),
+              );
+            }
+            return MissingRoutePage(
+              titleKey: 'group_not_found',
+              messageKey: 'group_not_found_message',
+              fallbackPath: _formBackPath,
             );
           }
-          return MissingRoutePage(
-            titleKey: 'group_not_found',
-            messageKey: 'group_not_found_message',
-            fallbackPath: _formBackPath,
-          );
-        }
-        // New expenses inherit the group's opt-in household setting.  Keep
-        // this in sync before split previews are calculated; otherwise the
-        // add-expense form silently falls back to a flat participant split
-        // until the expense is saved and reopened.
-        if (widget.expenseId == null &&
-            _householdMode != group.householdCountingEnabled) {
-          _householdMode = group.householdCountingEnabled;
-        }
-        if (group.isSettlementFrozen && widget.expenseId == null) {
-          return LayoutBuilder(
-            builder: (context, layoutConstraints) {
-              return Scaffold(
-                appBar: ContentAlignedAppBar(
-                  contentAreaWidth: layoutConstraints.maxWidth,
-                  leading: IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: _popForm,
-                  ),
-                  title: Text('add_expense'.tr()),
-                ),
-                body: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.pause_circle_outline,
-                          size: 64,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          (group.isArchived
-                                  ? 'add_expense_blocked_archived'
-                                  : 'add_expense_blocked_frozen')
-                              .tr(),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        const SizedBox(height: 24),
-                        FilledButton(
-                          onPressed: _popForm,
-                          child: Text('done'.tr()),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        }
-        final currencyCode = group.currencyCode;
-
-        return participantsAsync.when(
-          data: (participants) {
-            // Set group currency once; don't override user's expense currency selection
-            if (!_groupCurrencyInitialized) {
-              _groupCurrencyCode = group.currencyCode;
-              if (widget.expenseId == null) {
-                _currencyCode = group.currencyCode;
-              }
-              _groupCurrencyInitialized = true;
-            }
-            if (widget.expenseId != null && !_editLoaded) {
-              return LayoutBuilder(
-                builder: (context, layoutConstraints) {
-                  return Scaffold(
-                    appBar: ContentAlignedAppBar(
-                      contentAreaWidth: layoutConstraints.maxWidth,
-                      leading: IconButton(
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: _popForm,
-                      ),
-                      title: Text('edit_expense'.tr()),
-                    ),
-                    body: const Center(child: CircularProgressIndicator()),
-                  );
-                },
-              );
-            }
-            if (participants.isEmpty) {
-              return LayoutBuilder(
-                builder: (context, layoutConstraints) {
-                  return Scaffold(
-                    appBar: ContentAlignedAppBar(
-                      contentAreaWidth: layoutConstraints.maxWidth,
-                      title: Text(
-                        (widget.expenseId != null
-                                ? 'edit_expense'
-                                : 'add_expense')
-                            .tr(),
-                      ),
-                      leading: IconButton(
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: _popForm,
-                      ),
-                    ),
-                    body: Center(child: Text('add_participants_first'.tr())),
-                  );
-                },
-              );
-            }
-            ensureRouteReady(context, onReady: _recoverLostPickerImage);
-            const restrictPayerToSelf = false;
-            // Use the first participant as the local default payer. The user
-            // can select another participant in the form.
-            final myParticipantId = participants.first.id;
-            // Sync create defaults on first / updated participants (no post-frame setState).
-            final currentIds = participants.map((p) => p.id).toSet();
-            final newIds = currentIds.difference(_previousParticipantIds);
-            if (newIds.isNotEmpty) {
-              _previousParticipantIds = Set.from(currentIds);
-              _includedInSplitIds.addAll(newIds);
-            } else {
-              _previousParticipantIds = Set.from(currentIds);
-            }
-            if (widget.expenseId == null &&
-                _payerParticipantId == null &&
-                participants.isNotEmpty) {
-              if (myParticipantId != null) {
-                _payerParticipantId = myParticipantId;
-              } else {
-                _payerParticipantId = participants.first.id;
-              }
-            }
-            final payerId = _payerParticipantId ?? participants.first.id;
-            final effectivePayerId = restrictPayerToSelf
-                ? (myParticipantId ?? participants.first.id)
-                : payerId;
-
-            if (!routeReady) {
-              return LayoutBuilder(
-                builder: (context, layoutConstraints) {
-                  return Scaffold(
-                    appBar: ContentAlignedAppBar(
-                      contentAreaWidth: layoutConstraints.maxWidth,
-                      leading: IconButton(
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: _popForm,
-                      ),
-                      title: Text(
-                        (widget.expenseId != null
-                                ? 'edit_expense'
-                                : 'add_expense')
-                            .tr(),
-                      ),
-                    ),
-                    body: const SizedBox.shrink(),
-                  );
-                },
-              );
-            }
-
-            final isTransfer = _transactionType == TransactionType.transfer;
-            final toId =
-                _toParticipantId ??
-                (participants.length > 1
-                    ? participants
-                          .firstWhere(
-                            (p) => p.id != effectivePayerId,
-                            orElse: () => participants.first,
-                          )
-                          .id
-                    : participants.first.id);
-            final tagsAsync = ref.watch(tagsByGroupProvider(widget.groupId));
-            final customTags = tagsAsync.value ?? [];
-            final fullFeatures = ref.watch(expenseFormFullFeaturesProvider);
-            final showSimpleForm = !fullFeatures && widget.expenseId == null;
-            final expandDescription = ref.watch(
-              expenseFormExpandDescriptionProvider,
-            );
-            final expandBillBreakdown = ref.watch(
-              expenseFormExpandBillBreakdownProvider,
-            );
-
+          // New expenses inherit the group's opt-in household setting.  Keep
+          // this in sync before split previews are calculated; otherwise the
+          // add-expense form silently falls back to a flat participant split
+          // until the expense is saved and reopened.
+          if (widget.expenseId == null &&
+              _householdMode != group.householdCountingEnabled) {
+            _householdMode = group.householdCountingEnabled;
+          }
+          if (group.isSettlementFrozen && widget.expenseId == null) {
             return LayoutBuilder(
               builder: (context, layoutConstraints) {
                 return Scaffold(
-                  appBar: ContentAlignedAppBar(
+                  appBar: SafaehContentAlignedAppBar.forContentArea(
+                    context,
                     contentAreaWidth: layoutConstraints.maxWidth,
                     leading: IconButton(
                       icon: const Icon(Icons.arrow_back),
-                      onPressed: _saving ? null : _popForm,
+                      onPressed: _popForm,
                     ),
-                    title: Text(
-                      (widget.expenseId != null
-                              ? 'edit_expense'
-                              : 'add_expense')
-                          .tr(),
-                    ),
-                    actions: showSimpleForm
-                        ? [
-                            Tooltip(
-                              message:
-                                  (group.isPersonal
-                                          ? 'expense_form_full_features_tooltip_personal'
-                                          : 'expense_form_full_features_tooltip')
-                                      .tr(),
-                              child: IconButton(
-                                icon: const Icon(Icons.info_outline),
-                                onPressed: () =>
-                                    _showExpenseFormInfoDialog(context, group),
-                              ),
-                            ),
-                          ]
-                        : null,
+                    title: Text('add_expense'.tr()),
                   ),
-                  body: AbsorbPointer(
-                    absorbing: _saving,
-                    child: ConstrainedContent(
-                      child: Form(
-                        key: _formKey,
-                        child: FocusTraversalGroup(
-                          child: ListView(
-                            padding: const EdgeInsets.only(
-                              left: 16,
-                              right: 16,
-                              top: 12,
-                              bottom:
-                                  12 +
-                                  _kSubmitBarHeight +
-                                  _kSubmitBarExtraBottomPadding,
-                            ),
-                            children: [
-                              if (!showSimpleForm) ...[
-                                Theme(
-                                  data: Theme.of(context).copyWith(
-                                    splashFactory: NoSplash.splashFactory,
-                                    highlightColor: Colors.transparent,
-                                  ),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: Builder(
-                                      builder: (context) {
-                                        if (group.isPersonal &&
-                                            _transactionType ==
-                                                TransactionType.transfer) {
-                                          WidgetsBinding.instance.addPostFrameCallback((
-                                            _,
-                                          ) {
-                                            if (mounted) {
-                                              setState(() {
-                                                _transactionType =
-                                                    TransactionType.expense;
-                                                _transactionTypeSegmentInitial =
-                                                    TransactionType.expense;
-                                                _transactionTypeSegmentController
-                                                        .value =
-                                                    TransactionType.expense;
-                                              });
-                                            }
-                                          });
-                                          return const SizedBox(height: 52);
-                                        }
-                                        final theme = Theme.of(context);
-                                        final colorScheme = theme.colorScheme;
-                                        final segmentChildren =
-                                            <TransactionType, Widget>{
-                                              TransactionType.expense: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      vertical: 4,
-                                                    ),
-                                                child: Text(
-                                                  'expenses'.tr(),
-                                                  style: theme
-                                                      .textTheme
-                                                      .titleSmall
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color:
-                                                            _transactionType ==
-                                                                TransactionType
-                                                                    .expense
-                                                            ? colorScheme
-                                                                  .primary
-                                                            : colorScheme
-                                                                  .onSurfaceVariant,
-                                                      ),
-                                                ),
-                                              ),
-                                              TransactionType.income: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      vertical: 4,
-                                                    ),
-                                                child: Text(
-                                                  'income'.tr(),
-                                                  style: theme
-                                                      .textTheme
-                                                      .titleSmall
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color:
-                                                            _transactionType ==
-                                                                TransactionType
-                                                                    .income
-                                                            ? colorScheme
-                                                                  .primary
-                                                            : colorScheme
-                                                                  .onSurfaceVariant,
-                                                      ),
-                                                ),
-                                              ),
-                                            };
-                                        if (!group.isPersonal) {
-                                          segmentChildren[TransactionType
-                                              .transfer] = Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 4,
-                                            ),
-                                            child: Text(
-                                              'transfer'.tr(),
-                                              style: theme.textTheme.titleSmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                    color:
-                                                        _transactionType ==
-                                                            TransactionType
-                                                                .transfer
-                                                        ? colorScheme.primary
-                                                        : colorScheme
-                                                              .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          );
-                                        }
-                                        // Package indexes [initialValue] into
-                                        // children; missing keys throw on -1.
-                                        final segmentInitial =
-                                            segmentChildren.containsKey(
-                                              _transactionTypeSegmentInitial,
-                                            )
-                                            ? _transactionTypeSegmentInitial
-                                            : segmentChildren.keys.first;
-                                        return CustomSlidingSegmentedControl<
-                                          TransactionType
-                                        >(
-                                          controller:
-                                              _transactionTypeSegmentController,
-                                          initialValue: segmentInitial,
-                                          children: segmentChildren,
-                                          height: 52,
-                                          padding: 16,
-                                          innerPadding:
-                                              const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 6,
-                                              ),
-                                          decoration: BoxDecoration(
-                                            color: colorScheme
-                                                .surfaceContainerHighest
-                                                .withValues(alpha: 0.6),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                          thumbDecoration: BoxDecoration(
-                                            color: colorScheme.surface,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: colorScheme.shadow
-                                                    .withValues(alpha: 0.1),
-                                                blurRadius: 3,
-                                                offset: const Offset(0, 1),
-                                              ),
-                                            ],
-                                          ),
-                                          isStretch: true,
-                                          duration: const Duration(
-                                            milliseconds: 200,
-                                          ),
-                                          curve: Curves.easeInOut,
-                                          onValueChanged: (type) {
-                                            setState(() {
-                                              _transactionType = type;
-                                              if (type ==
-                                                      TransactionType
-                                                          .transfer &&
-                                                  _toParticipantId == null) {
-                                                final participants = ref
-                                                    .read(
-                                                      activeParticipantsByGroupProvider(
-                                                        widget.groupId,
-                                                      ),
-                                                    )
-                                                    .when(
-                                                      data: (d) => d,
-                                                      loading: () =>
-                                                          <Participant>[],
-                                                      error: (_, _) =>
-                                                          <Participant>[],
-                                                    );
-                                                final payerId =
-                                                    _payerParticipantId ??
-                                                    (participants.isNotEmpty
-                                                        ? participants.first.id
-                                                        : null);
-                                                if (participants.length > 1 &&
-                                                    payerId != null) {
-                                                  _toParticipantId =
-                                                      participants
-                                                          .firstWhere(
-                                                            (p) =>
-                                                                p.id != payerId,
-                                                            orElse: () =>
-                                                                participants
-                                                                    .first,
-                                                          )
-                                                          .id;
-                                                }
-                                              }
-                                            });
-                                          },
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 24),
-                              ],
-                              if (!isTransfer) ...[
-                                _formPanel(
-                                  context,
-                                  child: Builder(
-                                    builder: (context) {
-                                      final scanEnabled =
-                                          ReceiptScanCapability.scanUiEnabled(
-                                            ref.watch(receiptScanModeProvider),
-                                          );
-                                      final photosEmpty =
-                                          _expenseImages.isEmpty;
-                                      return ExpenseTitleSection(
-                                        controller: _titleController,
-                                        selectedTag: _selectedTag,
-                                        customTags: customTags,
-                                        onTagPicker: () =>
-                                            _showTagPicker(customTags),
-                                        onPickImage:
-                                            photosEmpty && !_scanningReceipt
-                                            ? () => _addPhoto()
-                                            : null,
-                                        onScanReceipt:
-                                            photosEmpty &&
-                                                scanEnabled &&
-                                                !_scanningReceipt
-                                            ? _scanReceiptAction
-                                            : null,
-                                      );
-                                    },
-                                  ),
-                                ),
-                                if (_expenseImages.isNotEmpty)
-                                  ExpenseFormPhotosSection(
-                                    images: _expenseImages,
-                                    scanningImageIndex: _scanningImageIndex,
-                                    scanEnabled:
-                                        ReceiptScanCapability.scanUiEnabled(
-                                          ref.watch(receiptScanModeProvider),
-                                        ),
-                                    onAddPhoto: () => _addPhoto(),
-                                    onScanReceipt: _scanReceiptAction,
-                                    onStopScan: _stopReceiptScan,
-                                    onOpenGallery: _showPhotoGallery,
-                                    onRemoveAt: _removeExpenseImageAt,
-                                  ),
-                                const SizedBox(height: 20),
-                                ListenableBuilder(
-                                  listenable: _descriptionController,
-                                  builder: (context, _) {
-                                    final desc = _descriptionController.text
-                                        .trim();
-                                    return ExpandableSection(
-                                      title: 'expense_description'.tr(),
-                                      // Pixel ellipsis in ExpandableSection; no
-                                      // code-unit cut (breaks emoji / RTL).
-                                      trailingSummary: desc.isNotEmpty
-                                          ? desc
-                                          : null,
-                                      initiallyExpanded: expandDescription,
-                                      child: _buildDescriptionSection(
-                                        context,
-                                        showLabel: false,
-                                      ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 20),
-                              ],
-                              _formPanel(
-                                context,
-                                child: ExpenseAmountSection(
-                                  controller: _amountController,
-                                  currencyCode: _currencyCode,
-                                  onCurrencyTap: _openExpenseCurrencyPicker,
-                                  groupCurrencyCode: _groupCurrencyCode,
-                                  exchangeRateController:
-                                      _exchangeRateController,
-                                  baseAmountController: _baseAmountController,
-                                  fetchingRate: _fetchingRate,
-                                  onExchangeRateChanged: _onExchangeRateChanged,
-                                  onBaseAmountChanged: _onBaseAmountChanged,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              if (isTransfer) ...[
-                                _formPanel(
-                                  context,
-                                  child: _buildTransferFromToRow(
-                                    context,
-                                    participants,
-                                    effectivePayerId,
-                                    toId,
-                                    payerReadOnly: restrictPayerToSelf,
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                _formPanel(
-                                  context,
-                                  child: _buildWhenSection(context),
-                                ),
-                              ] else
-                                _formPanel(
-                                  context,
-                                  child: group.isPersonal
-                                      ? _buildWhenSection(context)
-                                      : _buildPaidByAndWhenRow(
-                                          context,
-                                          participants,
-                                          effectivePayerId,
-                                          payerReadOnly: restrictPayerToSelf,
-                                        ),
-                                ),
-                              if (!isTransfer) ...[
-                                const SizedBox(height: 20),
-                                ExpandableSection(
-                                  title: 'bill_breakdown'.tr(),
-                                  trailingSummary: _lineItems.isNotEmpty
-                                      ? (_lineItems.length == 1
-                                            ? 'bill_breakdown_item'.tr()
-                                            : 'bill_breakdown_items'.tr(
-                                                args: ['${_lineItems.length}'],
-                                              ))
-                                      : null,
-                                  initiallyExpanded: expandBillBreakdown,
-                                  child: ExpenseBillBreakdownSection(
-                                    lineItems: _lineItems,
-                                    lineItemControllers: _lineItemControllers,
-                                    onAddItem: () {
-                                      setState(() {
-                                        _lineItems.add(
-                                          const ReceiptLineItem(
-                                            description: '',
-                                            amountCents: 0,
-                                          ),
-                                        );
-                                        _lineItemControllers.add((
-                                          desc: TextEditingController(),
-                                          amount: TextEditingController(),
-                                        ));
-                                      });
-                                    },
-                                    onRemoveItem: (i) {
-                                      setState(() {
-                                        _lineItemControllers[i].desc.dispose();
-                                        _lineItemControllers[i].amount
-                                            .dispose();
-                                        _lineItemControllers.removeAt(i);
-                                        _lineItems.removeAt(i);
-                                      });
-                                    },
-                                    onItemChanged: (i, desc, amountCents) {
-                                      setState(() {
-                                        _lineItems[i] = ReceiptLineItem(
-                                          description: desc,
-                                          amountCents: amountCents,
-                                        );
-                                      });
-                                    },
-                                  ),
-                                ),
-                                if (!group.isPersonal) ...[
-                                  const SizedBox(height: 24),
-                                  ListenableBuilder(
-                                    listenable: _amountController,
-                                    builder: (context, _) {
-                                      final amountCents =
-                                          (double.tryParse(
-                                                _amountController.text.trim(),
-                                              ) ??
-                                              0) *
-                                          100;
-                                      final amountCentsInt = amountCents
-                                          .toInt();
-                                      if (_splitType == SplitType.parts ||
-                                          _splitType == SplitType.amounts) {
-                                        _ensureCustomSplitValues(
-                                          amountCentsInt,
-                                          participants,
-                                        );
-                                      }
-                                      final shares = amountCentsInt > 0
-                                          ? (_splitType == SplitType.equal
-                                                ? _splitSharesPreview(
-                                                    amountCentsInt,
-                                                    participants,
-                                                  )
-                                                : _customSharesPreview(
-                                                    amountCentsInt,
-                                                    participants,
-                                                  ))
-                                          : <int>[];
-                                      final participantIds = participants
-                                          .map((e) => e.id)
-                                          .toSet();
-                                      for (final id in List.from(
-                                        _splitEditControllers.keys,
-                                      )) {
-                                        if (!participantIds.contains(id)) {
-                                          _splitEditControllers[id]?.dispose();
-                                          _splitEditControllers.remove(id);
-                                          _splitFocusNodes[id]?.dispose();
-                                          _splitFocusNodes.remove(id);
-                                        }
-                                      }
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          ExpenseSplitSection(
-                                            participants: participants,
-                                            householdEnabled: _householdMode,
-                                            householdUnitCounts: {
-                                              for (final p in participants)
-                                                p.id: _unitCount(p),
-                                            },
-                                            sharesCents: shares,
-                                            amountCents: amountCentsInt,
-                                            currencyCode: currencyCode,
-                                            splitType: _splitType,
-                                            splitTypeSegmentInitial:
-                                                _splitTypeSegmentInitial,
-                                            splitTypeController:
-                                                _splitTypeSegmentController,
-                                            includedInSplitIds:
-                                                _includedInSplitIds,
-                                            customSplitValues:
-                                                _customSplitValues,
-                                            splitEditControllers:
-                                                _splitEditControllers,
-                                            splitFocusNodes: _splitFocusNodes,
-                                            getOrCreateController: (p) {
-                                              var c =
-                                                  _splitEditControllers[p.id];
-                                              if (c == null &&
-                                                  (_splitType ==
-                                                          SplitType.parts ||
-                                                      _splitType ==
-                                                          SplitType.amounts)) {
-                                                c = TextEditingController(
-                                                  text:
-                                                      _customSplitValues[p
-                                                          .id] ??
-                                                      '1',
-                                                );
-                                                _splitEditControllers[p.id] = c;
-                                                if (!_splitFocusNodes
-                                                    .containsKey(p.id)) {
-                                                  final node = FocusNode();
-                                                  node.addListener(() {
-                                                    if (!node.hasFocus) {
-                                                      _handleAmountFieldUnfocused(
-                                                        p,
-                                                      );
-                                                    }
-                                                  });
-                                                  _splitFocusNodes[p.id] = node;
-                                                }
-                                              }
-                                              return c;
-                                            },
-                                            getOrCreateFocusNode: (p) =>
-                                                _splitFocusNodes[p.id],
-                                            onSplitTypeChanged:
-                                                _onSplitTypeChanged,
-                                            onIncludeChanged: (p, included) {
-                                              setState(() {
-                                                if (included) {
-                                                  _includedInSplitIds.add(p.id);
-                                                } else {
-                                                  _includedInSplitIds.remove(
-                                                    p.id,
-                                                  );
-                                                  _amountsManuallySetIds.remove(
-                                                    p.id,
-                                                  );
-                                                  _customSplitValues.remove(
-                                                    p.id,
-                                                  );
-                                                  _splitEditControllers[p.id]
-                                                      ?.dispose();
-                                                  _splitEditControllers.remove(
-                                                    p.id,
-                                                  );
-                                                  _splitFocusNodes[p.id]
-                                                      ?.dispose();
-                                                  _splitFocusNodes.remove(p.id);
-                                                }
-                                              });
-                                            },
-                                            onAmountChanged:
-                                                (p, v, includedList, ctrl) {
-                                                  setState(() {
-                                                    _applyAmountsChange(
-                                                      p,
-                                                      v,
-                                                      amountCentsInt,
-                                                      includedList,
-                                                      ctrl,
-                                                    );
-                                                  });
-                                                },
-                                            onPartsChanged: (p, v) {
-                                              setState(
-                                                () => _customSplitValues[p.id] =
-                                                    v,
-                                              );
-                                            },
-                                            amountsSumCents: () =>
-                                                _amountsSumCents(participants),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ],
-                            ],
+                  body: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.pause_circle_outline,
+                            size: 64,
+                            color: theme.colorScheme.primary,
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Bound height before [ConstrainedContent]: its tablet Row uses
-                  // CrossAxisAlignment.stretch and will otherwise expand to the
-                  // Scaffold's loose max height (full screen) in landscape.
-                  bottomNavigationBar: SafeArea(
-                    top: false,
-                    child: SizedBox(
-                      height: _kSubmitBarHeight,
-                      child: ConstrainedContent(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
+                          const SizedBox(height: 16),
+                          Text(
+                            (group.isArchived
+                                    ? 'add_expense_blocked_archived'
+                                    : 'add_expense_blocked_frozen')
+                                .tr(),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyLarge,
                           ),
-                          child: ListenableBuilder(
-                            listenable: _amountController,
-                            builder: (context, _) {
-                              final amountCentsInt =
-                                  ((double.tryParse(
-                                                _amountController.text.trim(),
-                                              ) ??
-                                              0) *
-                                          100)
-                                      .toInt();
-                              return SizedBox(
-                                height: 52,
-                                width: double.infinity,
-                                child: FilledButton(
-                                  onPressed:
-                                      (_saving ||
-                                          (_splitType == SplitType.amounts &&
-                                              _amountsSumCents(participants) !=
-                                                  amountCentsInt))
-                                      ? null
-                                      : _save,
-                                  child: _saving
-                                      ? const SizedBox(
-                                          height: 24,
-                                          width: 24,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : Text(
-                                          (widget.expenseId != null
-                                                  ? 'submit'
-                                                  : 'add_expense')
-                                              .tr(),
-                                        ),
-                                ),
-                              );
-                            },
+                          const SizedBox(height: 24),
+                          FilledButton(
+                            onPressed: _popForm,
+                            child: Text('done'.tr()),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 );
               },
             );
-          },
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
-          error: (e, st) {
-            return Scaffold(
-              body: Center(
-                child: ErrorContentWidget(
-                  message: e.toString(),
-                  details: e.toString(),
-                  stackTrace: st,
-                  onRetry: () {
-                    ref.invalidate(futureGroupProvider(widget.groupId));
-                    ref.invalidate(participantsByGroupProvider(widget.groupId));
+          }
+          final currencyCode = group.currencyCode;
+
+          return participantsAsync.when(
+            data: (participants) {
+              // Set group currency once; don't override user's expense currency selection
+              if (!_groupCurrencyInitialized) {
+                _groupCurrencyCode = group.currencyCode;
+                if (widget.expenseId == null) {
+                  _currencyCode = group.expenseEntryCurrencyCode;
+                  if (_currencyCode != _groupCurrencyCode) {
+                    _fetchingRate = true;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      if (_currencyCode != _groupCurrencyCode) {
+                        _fetchLiveRate();
+                      } else {
+                        _rateFetchGeneration++;
+                        setState(() => _fetchingRate = false);
+                      }
+                    });
+                  }
+                }
+                _groupCurrencyInitialized = true;
+              }
+              if (widget.expenseId != null && !_editLoaded) {
+                return LayoutBuilder(
+                  builder: (context, layoutConstraints) {
+                    return Scaffold(
+                      appBar: SafaehContentAlignedAppBar.forContentArea(
+                        context,
+                        contentAreaWidth: layoutConstraints.maxWidth,
+                        leading: IconButton(
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: _popForm,
+                        ),
+                        title: Text('edit_expense'.tr()),
+                      ),
+                      body: const Center(child: CircularProgressIndicator()),
+                    );
                   },
-                ),
-              ),
-            );
-          },
-        );
-      },
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (e, st) {
-        return Scaffold(
-          body: Center(
-            child: ErrorContentWidget(
-              message: e.toString(),
-              details: e.toString(),
-              stackTrace: st,
-              onRetry: () {
-                ref.invalidate(futureGroupProvider(widget.groupId));
-                ref.invalidate(participantsByGroupProvider(widget.groupId));
-              },
+                );
+              }
+              if (participants.isEmpty) {
+                return LayoutBuilder(
+                  builder: (context, layoutConstraints) {
+                    return Scaffold(
+                      appBar: SafaehContentAlignedAppBar.forContentArea(
+                        context,
+                        contentAreaWidth: layoutConstraints.maxWidth,
+                        title: Text(
+                          (widget.expenseId != null
+                                  ? 'edit_expense'
+                                  : 'add_expense')
+                              .tr(),
+                        ),
+                        leading: IconButton(
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: _popForm,
+                        ),
+                      ),
+                      body: Center(child: Text('add_participants_first'.tr())),
+                    );
+                  },
+                );
+              }
+              ensureRouteReady(context, onReady: _recoverLostPickerImage);
+              final localOnly = ref.watch(effectiveLocalOnlyProvider);
+              final myRole = ref
+                  .watch(myRoleInGroupProvider(widget.groupId))
+                  .value;
+              final restrictPayerToSelf =
+                  group.isPersonal ||
+                  (!group.allowExpenseAsOtherParticipant &&
+                      (localOnly ||
+                          (myRole != GroupRole.owner &&
+                              myRole != GroupRole.admin)));
+              final currentUserId = ref
+                  .read(authServiceProvider)
+                  .currentUser
+                  ?.id;
+              // Resolve "my" participant: by userId on participant, or by group_members.participant_id (more reliable when joined via invite)
+              var myParticipantId = participants
+                  .where((p) => p.userId == currentUserId)
+                  .firstOrNull
+                  ?.id;
+              final myMemberAsync = ref.watch(
+                myMemberInGroupProvider(widget.groupId),
+              );
+              if (myParticipantId == null) {
+                final pid = myMemberAsync.value?.participantId;
+                if (pid != null && participants.any((p) => p.id == pid)) {
+                  myParticipantId = pid;
+                }
+              }
+              // Sync create defaults on first / updated participants (no post-frame setState).
+              final currentIds = participants.map((p) => p.id).toSet();
+              final newIds = currentIds.difference(_previousParticipantIds);
+              if (newIds.isNotEmpty) {
+                _previousParticipantIds = Set.from(currentIds);
+                _includedInSplitIds.addAll(newIds);
+              } else {
+                _previousParticipantIds = Set.from(currentIds);
+              }
+              if (widget.expenseId == null &&
+                  _payerParticipantId == null &&
+                  participants.isNotEmpty) {
+                if (myParticipantId != null) {
+                  _payerParticipantId = myParticipantId;
+                } else if (!myMemberAsync.isLoading) {
+                  _payerParticipantId = participants.first.id;
+                }
+              }
+              final payerId = _payerParticipantId ?? participants.first.id;
+              final effectivePayerId = restrictPayerToSelf
+                  ? (myParticipantId ?? participants.first.id)
+                  : payerId;
+
+              if (!routeReady) {
+                return LayoutBuilder(
+                  builder: (context, layoutConstraints) {
+                    return Scaffold(
+                      appBar: SafaehContentAlignedAppBar.forContentArea(
+                        context,
+                        contentAreaWidth: layoutConstraints.maxWidth,
+                        leading: IconButton(
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: _popForm,
+                        ),
+                        title: Text(
+                          (widget.expenseId != null
+                                  ? 'edit_expense'
+                                  : 'add_expense')
+                              .tr(),
+                        ),
+                      ),
+                      body: const SizedBox.shrink(),
+                    );
+                  },
+                );
+              }
+
+              final isTransfer = _transactionType == TransactionType.transfer;
+              final toId =
+                  _toParticipantId ??
+                  (participants.length > 1
+                      ? participants
+                            .firstWhere(
+                              (p) => p.id != effectivePayerId,
+                              orElse: () => participants.first,
+                            )
+                            .id
+                      : participants.first.id);
+              final tagsAsync = ref.watch(tagsByGroupProvider(widget.groupId));
+              final customTags = tagsAsync.value ?? [];
+              final fullFeatures = ref.watch(expenseFormFullFeaturesProvider);
+              final showSimpleForm = !fullFeatures && widget.expenseId == null;
+              final expandDescription = ref.watch(
+                expenseFormExpandDescriptionProvider,
+              );
+              final expandBillBreakdown = ref.watch(
+                expenseFormExpandBillBreakdownProvider,
+              );
+
+              return LayoutBuilder(
+                builder: (context, layoutConstraints) {
+                  return Scaffold(
+                    appBar: SafaehContentAlignedAppBar.forContentArea(
+                      context,
+                      contentAreaWidth: layoutConstraints.maxWidth,
+                      leading: IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: _saving ? null : _popForm,
+                      ),
+                      title: Text(
+                        (widget.expenseId != null
+                                ? 'edit_expense'
+                                : 'add_expense')
+                            .tr(),
+                      ),
+                      actions: showSimpleForm
+                          ? [
+                              Tooltip(
+                                message:
+                                    (group.isPersonal
+                                            ? 'expense_form_full_features_tooltip_personal'
+                                            : 'expense_form_full_features_tooltip')
+                                        .tr(),
+                                child: IconButton(
+                                  icon: const Icon(Icons.info_outline),
+                                  onPressed: () => _showExpenseFormInfoDialog(
+                                    context,
+                                    group,
+                                  ),
+                                ),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    body: AbsorbPointer(
+                      absorbing: _saving,
+                      child: SafaehContentBand(
+                        railAware: true,
+                        child: Form(
+                          key: _formKey,
+                          child: FocusTraversalGroup(
+                            child: ListView(
+                              padding: const EdgeInsets.only(
+                                left: 16,
+                                right: 16,
+                                top: 12,
+                                bottom:
+                                    12 +
+                                    _kSubmitBarHeight +
+                                    _kSubmitBarExtraBottomPadding,
+                              ),
+                              children: [
+                                if (!showSimpleForm) ...[
+                                  Theme(
+                                    data: Theme.of(context).copyWith(
+                                      splashFactory: NoSplash.splashFactory,
+                                      highlightColor: Colors.transparent,
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Builder(
+                                        builder: (context) {
+                                          if (group.isPersonal &&
+                                              _transactionType ==
+                                                  TransactionType.transfer) {
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback((_) {
+                                                  if (mounted) {
+                                                    setState(() {
+                                                      _transactionType =
+                                                          TransactionType
+                                                              .expense;
+                                                      _transactionTypeSegmentInitial =
+                                                          TransactionType
+                                                              .expense;
+                                                      _transactionTypeSegmentController
+                                                              .value =
+                                                          TransactionType
+                                                              .expense;
+                                                    });
+                                                  }
+                                                });
+                                            return const SizedBox(height: 52);
+                                          }
+                                          final theme = Theme.of(context);
+                                          final colorScheme = theme.colorScheme;
+                                          final segmentChildren = <TransactionType, Widget>{
+                                            TransactionType.expense: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 4,
+                                                  ),
+                                              child: Text(
+                                                'expenses'.tr(),
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          _transactionType ==
+                                                              TransactionType
+                                                                  .expense
+                                                          ? colorScheme.primary
+                                                          : colorScheme
+                                                                .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ),
+                                            TransactionType.income: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 4,
+                                                  ),
+                                              child: Text(
+                                                'income'.tr(),
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          _transactionType ==
+                                                              TransactionType
+                                                                  .income
+                                                          ? colorScheme.primary
+                                                          : colorScheme
+                                                                .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ),
+                                          };
+                                          if (!group.isPersonal) {
+                                            segmentChildren[TransactionType
+                                                .transfer] = Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 4,
+                                                  ),
+                                              child: Text(
+                                                'transfer'.tr(),
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          _transactionType ==
+                                                              TransactionType
+                                                                  .transfer
+                                                          ? colorScheme.primary
+                                                          : colorScheme
+                                                                .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            );
+                                          }
+                                          // Package indexes [initialValue] into
+                                          // children; missing keys throw on -1.
+                                          final segmentInitial =
+                                              segmentChildren.containsKey(
+                                                _transactionTypeSegmentInitial,
+                                              )
+                                              ? _transactionTypeSegmentInitial
+                                              : segmentChildren.keys.first;
+                                          return CustomSlidingSegmentedControl<
+                                            TransactionType
+                                          >(
+                                            controller:
+                                                _transactionTypeSegmentController,
+                                            initialValue: segmentInitial,
+                                            children: segmentChildren,
+                                            height: 52,
+                                            padding: 16,
+                                            innerPadding:
+                                                const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 6,
+                                                ),
+                                            decoration: BoxDecoration(
+                                              color: colorScheme
+                                                  .surfaceContainerHighest
+                                                  .withValues(alpha: 0.6),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            thumbDecoration: BoxDecoration(
+                                              color: colorScheme.surface,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: colorScheme.shadow
+                                                      .withValues(alpha: 0.1),
+                                                  blurRadius: 3,
+                                                  offset: const Offset(0, 1),
+                                                ),
+                                              ],
+                                            ),
+                                            isStretch: true,
+                                            duration: const Duration(
+                                              milliseconds: 200,
+                                            ),
+                                            curve: Curves.easeInOut,
+                                            onValueChanged: (type) {
+                                              setState(() {
+                                                _transactionType = type;
+                                                if (type ==
+                                                        TransactionType
+                                                            .transfer &&
+                                                    _toParticipantId == null) {
+                                                  final participants = ref
+                                                      .read(
+                                                        activeParticipantsByGroupProvider(
+                                                          widget.groupId,
+                                                        ),
+                                                      )
+                                                      .when(
+                                                        data: (d) => d,
+                                                        loading: () =>
+                                                            <Participant>[],
+                                                        error: (_, _) =>
+                                                            <Participant>[],
+                                                      );
+                                                  final payerId =
+                                                      _payerParticipantId ??
+                                                      (participants.isNotEmpty
+                                                          ? participants
+                                                                .first
+                                                                .id
+                                                          : null);
+                                                  if (participants.length > 1 &&
+                                                      payerId != null) {
+                                                    _toParticipantId =
+                                                        participants
+                                                            .firstWhere(
+                                                              (p) =>
+                                                                  p.id !=
+                                                                  payerId,
+                                                              orElse: () =>
+                                                                  participants
+                                                                      .first,
+                                                            )
+                                                            .id;
+                                                  }
+                                                }
+                                              });
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 24),
+                                ],
+                                if (!isTransfer) ...[
+                                  _formPanel(
+                                    context,
+                                    child: Builder(
+                                      builder: (context) {
+                                        final scanEnabled =
+                                            ReceiptScanCapability.scanUiEnabled(
+                                              ref.watch(
+                                                receiptScanModeProvider,
+                                              ),
+                                            );
+                                        final photosEmpty =
+                                            _expenseImages.isEmpty;
+                                        return ExpenseTitleSection(
+                                          controller: _titleController,
+                                          selectedTag: _selectedTag,
+                                          customTags: customTags,
+                                          onTagPicker: () =>
+                                              _showTagPicker(customTags),
+                                          onPickImage:
+                                              photosEmpty && !_scanningReceipt
+                                              ? () => _addPhoto()
+                                              : null,
+                                          onScanReceipt:
+                                              photosEmpty &&
+                                                  scanEnabled &&
+                                                  !_scanningReceipt
+                                              ? _scanReceiptAction
+                                              : null,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  if (_expenseImages.isNotEmpty)
+                                    ExpenseFormPhotosSection(
+                                      images: _expenseImages,
+                                      scanningImageIndex: _scanningImageIndex,
+                                      scanEnabled:
+                                          ReceiptScanCapability.scanUiEnabled(
+                                            ref.watch(receiptScanModeProvider),
+                                          ),
+                                      onAddPhoto: () => _addPhoto(),
+                                      onScanReceipt: _scanReceiptAction,
+                                      onStopScan: _stopReceiptScan,
+                                      onOpenGallery: _showPhotoGallery,
+                                      onRemoveAt: _removeExpenseImageAt,
+                                    ),
+                                  const SizedBox(height: 20),
+                                  ListenableBuilder(
+                                    listenable: _descriptionController,
+                                    builder: (context, _) {
+                                      final desc = _descriptionController.text
+                                          .trim();
+                                      return ExpandableSection(
+                                        title: 'expense_description'.tr(),
+                                        // Pixel ellipsis in ExpandableSection; no
+                                        // code-unit cut (breaks emoji / RTL).
+                                        trailingSummary: desc.isNotEmpty
+                                            ? desc
+                                            : null,
+                                        initiallyExpanded: expandDescription,
+                                        child: _buildDescriptionSection(
+                                          context,
+                                          showLabel: false,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                                _formPanel(
+                                  context,
+                                  child: ExpenseAmountSection(
+                                    controller: _amountController,
+                                    currencyCode: _currencyCode,
+                                    onCurrencyTap: _openExpenseCurrencyPicker,
+                                    groupCurrencyCode: _groupCurrencyCode,
+                                    exchangeRateController:
+                                        _exchangeRateController,
+                                    baseAmountController: _baseAmountController,
+                                    fetchingRate: _fetchingRate,
+                                    onExchangeRateChanged:
+                                        _onExchangeRateChanged,
+                                    onBaseAmountChanged: _onBaseAmountChanged,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                if (isTransfer) ...[
+                                  _formPanel(
+                                    context,
+                                    child: _buildTransferFromToRow(
+                                      context,
+                                      participants,
+                                      effectivePayerId,
+                                      toId,
+                                      payerReadOnly: restrictPayerToSelf,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  _formPanel(
+                                    context,
+                                    child: _buildWhenSection(context),
+                                  ),
+                                ] else
+                                  _formPanel(
+                                    context,
+                                    child: group.isPersonal
+                                        ? _buildWhenSection(context)
+                                        : _buildPaidByAndWhenRow(
+                                            context,
+                                            participants,
+                                            effectivePayerId,
+                                            payerReadOnly: restrictPayerToSelf,
+                                          ),
+                                  ),
+                                const SizedBox(height: 20),
+                                ExpandableSection(
+                                  title: 'expense_location'.tr(),
+                                  trailingSummary: _location?.label,
+                                  initiallyExpanded: _location != null,
+                                  child: ExpenseLocationSection(
+                                    location: _location,
+                                    locating: _locating,
+                                    onUseCurrent: () =>
+                                        _locateFromDevice(silent: false),
+                                    onPickOnMap: _pickLocationOnMap,
+                                    onAdjust: _pickLocationOnMap,
+                                    onRefresh: () =>
+                                        _locateFromDevice(silent: false),
+                                    onRemove: () {
+                                      setState(() {
+                                        _location = null;
+                                        _locationTouched = true;
+                                      });
+                                    },
+                                  ),
+                                ),
+                                if (!isTransfer) ...[
+                                  const SizedBox(height: 20),
+                                  ExpandableSection(
+                                    title: 'bill_breakdown'.tr(),
+                                    trailingSummary: _lineItems.isNotEmpty
+                                        ? (_lineItems.length == 1
+                                              ? 'bill_breakdown_item'.tr()
+                                              : 'bill_breakdown_items'.tr(
+                                                  args: [
+                                                    '${_lineItems.length}',
+                                                  ],
+                                                ))
+                                        : null,
+                                    initiallyExpanded: expandBillBreakdown,
+                                    child: ExpenseBillBreakdownSection(
+                                      lineItems: _lineItems,
+                                      lineItemControllers: _lineItemControllers,
+                                      currencyCode: _currencyCode,
+                                      onAddItem: () {
+                                        setState(() {
+                                          _lineItems.add(
+                                            const ReceiptLineItem(
+                                              description: '',
+                                              amountCents: 0,
+                                            ),
+                                          );
+                                          _lineItemControllers.add((
+                                            desc: TextEditingController(),
+                                            amount: TextEditingController(),
+                                          ));
+                                        });
+                                      },
+                                      onRemoveItem: (i) {
+                                        setState(() {
+                                          _lineItemControllers[i].desc
+                                              .dispose();
+                                          _lineItemControllers[i].amount
+                                              .dispose();
+                                          _lineItemControllers.removeAt(i);
+                                          _lineItems.removeAt(i);
+                                        });
+                                      },
+                                      onItemChanged: (i, desc, amountCents) {
+                                        setState(() {
+                                          _lineItems[i] = ReceiptLineItem(
+                                            description: desc,
+                                            amountCents: amountCents,
+                                          );
+                                        });
+                                      },
+                                    ),
+                                  ),
+                                  if (!group.isPersonal) ...[
+                                    const SizedBox(height: 24),
+                                    ListenableBuilder(
+                                      listenable: _amountController,
+                                      builder: (context, _) {
+                                        final amountCentsInt =
+                                            _amountMinorFromField();
+                                        if (_splitType == SplitType.parts ||
+                                            _splitType == SplitType.amounts) {
+                                          _ensureCustomSplitValues(
+                                            amountCentsInt,
+                                            participants,
+                                          );
+                                        }
+                                        final shares = amountCentsInt > 0
+                                            ? (_splitType == SplitType.equal
+                                                  ? _splitSharesPreview(
+                                                      amountCentsInt,
+                                                      participants,
+                                                    )
+                                                  : _customSharesPreview(
+                                                      amountCentsInt,
+                                                      participants,
+                                                    ))
+                                            : <int>[];
+                                        final participantIds = participants
+                                            .map((e) => e.id)
+                                            .toSet();
+                                        for (final id in List.from(
+                                          _splitEditControllers.keys,
+                                        )) {
+                                          if (!participantIds.contains(id)) {
+                                            _splitEditControllers[id]
+                                                ?.dispose();
+                                            _splitEditControllers.remove(id);
+                                            _splitFocusNodes[id]?.dispose();
+                                            _splitFocusNodes.remove(id);
+                                          }
+                                        }
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            ExpenseSplitSection(
+                                              participants: participants,
+                                              householdEnabled: _householdMode,
+                                              householdUnitCounts: {
+                                                for (final p in participants)
+                                                  p.id: _unitCount(p),
+                                              },
+                                              sharesCents: shares,
+                                              amountCents: amountCentsInt,
+                                              currencyCode: currencyCode,
+                                              splitType: _splitType,
+                                              splitTypeSegmentInitial:
+                                                  _splitTypeSegmentInitial,
+                                              splitTypeController:
+                                                  _splitTypeSegmentController,
+                                              includedInSplitIds:
+                                                  _includedInSplitIds,
+                                              customSplitValues:
+                                                  _customSplitValues,
+                                              splitEditControllers:
+                                                  _splitEditControllers,
+                                              splitFocusNodes: _splitFocusNodes,
+                                              getOrCreateController: (p) {
+                                                var c =
+                                                    _splitEditControllers[p.id];
+                                                if (c == null &&
+                                                    (_splitType ==
+                                                            SplitType.parts ||
+                                                        _splitType ==
+                                                            SplitType
+                                                                .amounts)) {
+                                                  c = TextEditingController(
+                                                    text:
+                                                        _customSplitValues[p
+                                                            .id] ??
+                                                        '1',
+                                                  );
+                                                  _splitEditControllers[p.id] =
+                                                      c;
+                                                  if (!_splitFocusNodes
+                                                      .containsKey(p.id)) {
+                                                    final node = FocusNode();
+                                                    node.addListener(() {
+                                                      if (!node.hasFocus) {
+                                                        _handleAmountFieldUnfocused(
+                                                          p,
+                                                        );
+                                                      }
+                                                    });
+                                                    _splitFocusNodes[p.id] =
+                                                        node;
+                                                  }
+                                                }
+                                                return c;
+                                              },
+                                              getOrCreateFocusNode: (p) =>
+                                                  _splitFocusNodes[p.id],
+                                              onSplitTypeChanged:
+                                                  _onSplitTypeChanged,
+                                              onIncludeChanged: (p, included) {
+                                                setState(() {
+                                                  if (included) {
+                                                    _includedInSplitIds.add(
+                                                      p.id,
+                                                    );
+                                                  } else {
+                                                    _includedInSplitIds.remove(
+                                                      p.id,
+                                                    );
+                                                    _amountsManuallySetIds
+                                                        .remove(p.id);
+                                                    _customSplitValues.remove(
+                                                      p.id,
+                                                    );
+                                                    _splitEditControllers[p.id]
+                                                        ?.dispose();
+                                                    _splitEditControllers
+                                                        .remove(p.id);
+                                                    _splitFocusNodes[p.id]
+                                                        ?.dispose();
+                                                    _splitFocusNodes.remove(
+                                                      p.id,
+                                                    );
+                                                  }
+                                                });
+                                              },
+                                              onAmountChanged:
+                                                  (p, v, includedList, ctrl) {
+                                                    setState(() {
+                                                      _applyAmountsChange(
+                                                        p,
+                                                        v,
+                                                        amountCentsInt,
+                                                        includedList,
+                                                        ctrl,
+                                                      );
+                                                    });
+                                                  },
+                                              onPartsChanged: (p, v) {
+                                                setState(
+                                                  () =>
+                                                      _customSplitValues[p.id] =
+                                                          v,
+                                                );
+                                              },
+                                              amountsSumCents: () =>
+                                                  _amountsSumCents(
+                                                    participants,
+                                                  ),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Bound height before [SafaehContentBand]: its tablet Row uses
+                    // CrossAxisAlignment.stretch and will otherwise expand to the
+                    // Scaffold's loose max height (full screen) in landscape.
+                    bottomNavigationBar: SafeArea(
+                      top: false,
+                      child: SizedBox(
+                        height: _kSubmitBarHeight,
+                        child: SafaehContentBand(
+                          railAware: true,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            child: ListenableBuilder(
+                              listenable: _amountController,
+                              builder: (context, _) {
+                                final amountCentsInt = _amountMinorFromField();
+                                return SizedBox(
+                                  height: 52,
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    onPressed:
+                                        (_saving ||
+                                            _fetchingRate ||
+                                            (_splitType == SplitType.amounts &&
+                                                _amountsSumCents(
+                                                      participants,
+                                                    ) !=
+                                                    amountCentsInt))
+                                        ? null
+                                        : _save,
+                                    child: _saving
+                                        ? const SizedBox(
+                                            height: 24,
+                                            width: 24,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Text(
+                                            (widget.expenseId != null
+                                                    ? 'submit'
+                                                    : 'add_expense')
+                                                .tr(),
+                                          ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+            loading: () => const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
             ),
-          ),
-        );
-      },
+            error: (e, st) {
+              sendErrorTelemetryIfOnline(
+                ref,
+                message: e.toString(),
+                details: e.toString(),
+              );
+              return Scaffold(
+                body: Center(
+                  child: ErrorContentWidget(
+                    message: e.toString(),
+                    details: e.toString(),
+                    stackTrace: st,
+                    onRetry: () {
+                      ref.invalidate(futureGroupProvider(widget.groupId));
+                      ref.invalidate(
+                        participantsByGroupProvider(widget.groupId),
+                      );
+                    },
+                  ),
+                ),
+              );
+            },
+          );
+        },
+        loading: () => Scaffold(
+          appBar: AppBar(leading: NavBackButton(parentPath: _formBackPath)),
+          body: const Center(child: CircularProgressIndicator()),
+        ),
+        error: (e, st) {
+          sendErrorTelemetryIfOnline(
+            ref,
+            message: e.toString(),
+            details: e.toString(),
+          );
+          return Scaffold(
+            appBar: AppBar(leading: NavBackButton(parentPath: _formBackPath)),
+            body: Center(
+              child: ErrorContentWidget(
+                message: e.toString(),
+                details: e.toString(),
+                stackTrace: st,
+                onRetry: () {
+                  ref.invalidate(futureGroupProvider(widget.groupId));
+                  ref.invalidate(participantsByGroupProvider(widget.groupId));
+                },
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1603,51 +1926,36 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
     final tooltipKey = group.isPersonal
         ? 'expense_form_full_features_tooltip_personal'
         : 'expense_form_full_features_tooltip';
-    showResponsiveSheet<void>(
-      context: context,
-      title: LayoutBreakpoints.isTabletOrWider(context)
-          ? 'expense_form_full_features_tooltip_title'.tr()
-          : null,
-      maxHeight: MediaQuery.of(context).size.height * 0.5,
-      isScrollControlled: true,
+    showInfoSheet(
+      context,
+      title: 'expense_form_full_features_tooltip_title'.tr(),
+      content: tooltipKey.tr(),
+      primaryLabel: 'settings'.tr(),
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => buildSheetShell(
-          ctx,
-          title: 'expense_form_full_features_tooltip_title'.tr(),
-          showTitleInBody: !LayoutBreakpoints.isTabletOrWider(context),
-          body: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(tooltipKey.tr()),
-          ),
-          actions: [
-            if (!LayoutBreakpoints.isTabletOrWider(context))
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('cancel'.tr()),
-              ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                context.go(RoutePaths.settings);
-              },
-              child: Text('settings'.tr()),
-            ),
-          ],
-        ),
-      ),
-    );
+    ).then((openSettings) {
+      if (openSettings == true && context.mounted) {
+        context.go(RoutePaths.settings);
+      }
+    });
   }
 
-  bool _canCreateTags(Group? group) {
-    return group != null;
+  bool _canCreateTags(Group? group, GroupRole? myRole) {
+    if (group == null) return false;
+    final localOnly = ref.read(effectiveLocalOnlyProvider);
+    final isOwnerOrAdmin =
+        localOnly || myRole == GroupRole.owner || myRole == GroupRole.admin;
+    return isOwnerOrAdmin || group.allowMemberChangeSettings;
   }
 
   void _showTagPicker(List<ExpenseTag> customTags) {
     _defocusFormInputs();
     final theme = Theme.of(context);
     final group = ref.read(futureGroupProvider(widget.groupId)).asData?.value;
-    final canCreate = _canCreateTags(group);
+    final myRole = ref
+        .read(myRoleInGroupProvider(widget.groupId))
+        .asData
+        ?.value;
+    final canCreate = _canCreateTags(group, myRole);
     final expenses =
         ref.read(expensesByGroupProvider(widget.groupId)).asData?.value ??
         const <Expense>[];
@@ -1723,7 +2031,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                           ),
                           const SizedBox(width: 8),
                           useUserText
-                              ? UserText(
+                              ? SafaehUserText(
                                   label,
                                   style: theme.textTheme.labelLarge?.copyWith(
                                     color: selected
@@ -1758,15 +2066,6 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!LayoutBreakpoints.isTabletOrWider(context)) ...[
-                          Text(
-                            'category'.tr(),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
                         TextField(
                           decoration: InputDecoration(
                             hintText: 'search'.tr(),
@@ -2020,7 +2319,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: UserText(
+                            child: SafaehUserText(
                               payerName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2050,7 +2349,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: UserText(
+                              child: SafaehUserText(
                                 payerName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2124,7 +2423,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: UserText(
+                            child: SafaehUserText(
                               payer.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2154,7 +2453,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: UserText(
+                              child: SafaehUserText(
                                 payer.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2225,7 +2524,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: UserText(
+                        child: SafaehUserText(
                           toParticipant.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

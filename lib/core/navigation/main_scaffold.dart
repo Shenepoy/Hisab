@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,18 +10,26 @@ import 'package:back_button_interceptor/back_button_interceptor.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:safaeh/safaeh.dart';
+import 'package:flutter_settings_framework/safaeh.dart'
+    show SafaehSettingsSearchButton;
+
+import '../../domain/domain.dart';
 import '../../features/home/pages/home_page.dart';
+import '../../features/home/providers/home_list_provider.dart';
 import '../../features/home/routes.dart';
 import '../../features/settings/pages/settings_page.dart';
+import '../build_env.dart';
+import '../debug/debug_menu.dart';
 import '../settings/providers/settings_framework_providers.dart';
 import '../settings/settings_definitions.dart';
 import '../layout/layout_breakpoints.dart';
-import '../motion/app_motion.dart';
-import '../platform/ui_perf.dart';
 import '../widgets/app_sidenav.dart';
+import '../widgets/connection_banner.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/pwa_install_banner.dart';
 import '../widgets/shell_menu_button.dart';
+import '../update/app_update_app_bar_button.dart';
+import '../widgets/sync_status_icon.dart';
 import '../widgets/toast.dart';
 import 'route_paths.dart';
 import 'shell_drawer_scope.dart';
@@ -45,10 +53,14 @@ class MainScaffold extends ConsumerStatefulWidget {
 
 class _MainScaffoldState extends ConsumerState<MainScaffold> {
   int _currentIndex = 0;
-  final _homePage = const HomePage();
+  final _homePage = const HomePage(embedded: true);
 
-  /// Lazily created on first visit so Home does not pay Settings build cost.
+  /// Created lazily, then retained in the shared shell viewport.
   Widget? _settingsPage;
+  final GlobalKey<SettingsPageState> _settingsPageKey =
+      GlobalKey<SettingsPageState>(debugLabel: 'shell_settings');
+  late final PageController _mainPageController;
+  bool _settingsSearchOpen = false;
   DateTime? _lastBackPressAt;
   static const _doubleBackExitWindow = Duration(seconds: 2);
   final GlobalKey<ScaffoldState> _shellScaffoldKey = GlobalKey<ScaffoldState>();
@@ -57,13 +69,14 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   );
   bool _desktopNavCollapsed = false;
 
-  /// When true, tab index change snaps without crossfade (e.g. returning from
-  /// archived onto settings so home does not flash through).
-  bool _snapTabIndex = false;
-
   void _ensureSettingsMounted() {
-    _settingsPage ??= const SettingsPage(
-      key: PageStorageKey<String>('shell_settings'),
+    _settingsPage ??= SettingsPage(
+      key: _settingsPageKey,
+      embedded: true,
+      onSearchStateChanged: (open) {
+        if (!mounted || _settingsSearchOpen == open) return;
+        setState(() => _settingsSearchOpen = open);
+      },
     );
   }
 
@@ -76,6 +89,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   void initState() {
     super.initState();
     _currentIndex = widget.selectedIndex;
+    _mainPageController = PageController(initialPage: _currentIndex);
     if (_currentIndex == 1 || widget.location == RoutePaths.settings) {
       _ensureSettingsMounted();
     }
@@ -104,6 +118,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
   @override
   void dispose() {
+    _mainPageController.dispose();
     _menuButtonFocusNode.dispose();
     BackButtonInterceptor.remove(_handleAndroidBack);
     ShellNavLayout.mobileBottomNavVisible = false;
@@ -116,9 +131,11 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
   bool _handleAndroidBack(bool stopDefaultButtonEvent, RouteInfo info) {
     if (!mounted) return false;
-    final path = GoRouter.maybeOf(
-      context,
-    )?.routerDelegate.currentConfiguration.uri.path;
+    final path = GoRouter.maybeOf(context)
+        ?.routerDelegate
+        .currentConfiguration
+        .uri
+        .path;
     final onSettings =
         path == RoutePaths.settings ||
         path?.startsWith('${RoutePaths.settings}/') == true;
@@ -134,6 +151,23 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     unawaited(ShellNavLayout.saveDesktopNavCollapsed(next));
   }
 
+  void _openShellDrawer() {
+    // Keep the temporary drawer under any root popup (Safaeh sheet/dialog).
+    // Opening it while a modal is up shifts/scrims the dialog on web.
+    final nav = Navigator.maybeOf(context, rootNavigator: true);
+    if (nav != null) {
+      var hasPopup = false;
+      nav.popUntil((route) {
+        hasPopup = route is PopupRoute;
+        return true;
+      });
+      if (hasPopup) return;
+    }
+    _shellScaffoldKey.currentState?.openDrawer();
+  }
+
+  void _closeShellDrawer() => _shellScaffoldKey.currentState?.closeDrawer();
+
   /// Mid-band overlay. Desktop uses a clipping [AppSidenav] rail, not a [Drawer].
   Drawer _buildTemporaryDrawer() {
     return Drawer(
@@ -142,8 +176,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       child: AppSidenav(
         asDrawer: true,
-        selectedIndex: widget.selectedIndex,
+        selectedIndex: _chromeSelectedIndex,
         onDestinationSelected: _onDestinationSelected,
+        onProfileSelected: _onProfileSelected,
       ),
     );
   }
@@ -175,19 +210,13 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   @override
   void didUpdateWidget(MainScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final wasMain =
-        _isHomePath(oldWidget.location) ||
-        oldWidget.location == RoutePaths.settings;
-    final isMain =
-        _isHomePath(widget.location) || widget.location == RoutePaths.settings;
-    if (!wasMain && isMain) {
-      _snapTabIndex = true;
-    }
-    if (oldWidget.selectedIndex != widget.selectedIndex) {
+    if (oldWidget.selectedIndex != widget.selectedIndex &&
+        !_isProfilePath(widget.location)) {
       _currentIndex = widget.selectedIndex;
       if (_currentIndex == 1) {
         _ensureSettingsMounted();
       }
+      _syncMainPageToIndex(_currentIndex);
     }
     if (widget.location == RoutePaths.settings) {
       _ensureSettingsMounted();
@@ -219,7 +248,25 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     );
   }
 
+  bool _isProfilePath(String path) {
+    return path == RoutePaths.profile ||
+        path.startsWith('${RoutePaths.profile}/');
+  }
+
+  /// Groups/Settings stay unselected on Account so the profile tile is the
+  /// only highlighted destination.
+  int get _chromeSelectedIndex =>
+      _isProfilePath(widget.location) ? -1 : _currentIndex;
+
+  /// Sidenav / bottom nav stay on Account so a web back from Settings→Profile
+  /// cannot tear the shell down and leave chrome hidden.
   bool _shouldShowNavBar() {
+    return _isHomePath(widget.location) ||
+        widget.location == RoutePaths.settings ||
+        _isProfilePath(widget.location);
+  }
+
+  bool _shouldShowShellAppBar() {
     return _isHomePath(widget.location) ||
         widget.location == RoutePaths.settings;
   }
@@ -247,17 +294,21 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   }
 
   Widget _wrapWithBackHandler(Widget child) {
-    final currentPath = GoRouter.of(
-      context,
-    ).routerDelegate.currentConfiguration.uri.path;
+    final currentPath = GoRouter.of(context)
+        .routerDelegate
+        .currentConfiguration
+        .uri
+        .path;
     final shouldIntercept = _isManagedBackPath(currentPath);
     return PopScope(
       canPop: !shouldIntercept,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        final latestPath = GoRouter.of(
-          context,
-        ).routerDelegate.currentConfiguration.uri.path;
+        final latestPath = GoRouter.of(context)
+            .routerDelegate
+            .currentConfiguration
+            .uri
+            .path;
         if (_isManagedBackPath(latestPath)) {
           _handleManagedBack(latestPath);
         }
@@ -272,17 +323,294 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     if (scaffold?.isDrawerOpen ?? false) {
       scaffold!.closeDrawer();
     }
-    switch (index) {
-      case 0:
-        context.go(RoutePaths.home);
-        break;
-      case 1:
-        if (_settingsPage == null) {
-          setState(_ensureSettingsMounted);
-        }
-        context.go(RoutePaths.settings);
-        break;
+    if (index != 0 && index != 1) return;
+
+    if (index == 1) _ensureSettingsMounted();
+    // Profile is a first-class route over the offstage Groups/Settings
+    // PageView. Animating that hidden pager never changes the URL, and
+    // `_commitMainPageRoute` ignores profile so offstage scroll-end cannot
+    // hide chrome. User taps must go() and sync the pager so the destination
+    // is visible after the route change.
+    if (_isProfilePath(widget.location)) {
+      if (_currentIndex != index) {
+        setState(() => _currentIndex = index);
+      }
+      _syncMainPageToIndex(index);
+      context.go(index == 1 ? RoutePaths.settings : RoutePaths.home);
+      return;
     }
+    _animateToMainPage(index);
+  }
+
+  void _animateToMainPage(int index) {
+    if (!_mainPageController.hasClients) {
+      context.go(index == 1 ? RoutePaths.settings : RoutePaths.home);
+      return;
+    }
+
+    final page = _mainPageController.page ?? _currentIndex.toDouble();
+    if ((page - index).abs() < 0.001) {
+      _onMainPageChanged(index);
+      _commitMainPageRoute(index);
+      return;
+    }
+
+    final tokens = SafaehTheme.of(context);
+    final motion = safaehResolvedMotion(context, tokens.motion);
+    if (motion == Duration.zero) {
+      _mainPageController.jumpToPage(index);
+      _onMainPageChanged(index);
+      _commitMainPageRoute(index);
+      return;
+    }
+    _mainPageController.animateToPage(
+      index,
+      duration: motion,
+      curve: tokens.enterCurve,
+    );
+  }
+
+  void _syncMainPageToIndex(int index) {
+    if (!_mainPageController.hasClients) return;
+    final page = _mainPageController.page;
+    if (page != null && (page - index).abs() < 0.001) return;
+    _mainPageController.jumpToPage(index);
+  }
+
+  void _onMainPageChanged(int index) {
+    if (!mounted) return;
+    if (_currentIndex != index) {
+      setState(() => _currentIndex = index);
+    }
+    if (index != 1 && _settingsSearchOpen) {
+      _toggleSettingsSearch();
+    }
+  }
+
+  void _commitMainPageRoute(int index) {
+    if (!mounted) return;
+    final currentPath = GoRouter.of(context)
+        .routerDelegate
+        .currentConfiguration
+        .uri
+        .path;
+    // The offstage Groups/Settings PageView still emits scroll-end while
+    // Account is showing. Do not rewrite the route or web chrome stays
+    // hidden on `/profile` after Settings → Account → back.
+    if (_isProfilePath(widget.location) ||
+        (!_isHomePath(currentPath) && currentPath != RoutePaths.settings)) {
+      return;
+    }
+    final alreadyOnDestination = index == 0
+        ? _isHomePath(currentPath)
+        : currentPath == RoutePaths.settings;
+    if (alreadyOnDestination) return;
+    context.go(index == 1 ? RoutePaths.settings : RoutePaths.home);
+  }
+
+  void _toggleSettingsSearch() {
+    _settingsPageKey.currentState?.toggleSearch();
+  }
+
+  PreferredSizeWidget _buildMainAppBar() {
+    final selectedIds = ref.watch(selectedGroupIdsProvider);
+    final ordered = ref.watch(orderedGroupsForHomeProvider).value;
+    final selectedGroups = ordered == null
+        ? <Group>[]
+        : ordered
+              .where((group) => selectedIds.contains(group.id))
+              .toList(growable: false);
+    final sortCustom = ref.watch(homeListSortProvider) == 'custom';
+    final selectionMode = selectedIds.isNotEmpty && !sortCustom;
+    final showHomeSelection = selectionMode && _currentIndex == 0;
+    final pinnedIdsRaw = ref.watch(homeListPinnedIdsProvider);
+    final pinnedIds = pinnedIdsRaw
+        .split(',')
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final selectionAllPinned =
+        selectedIds.isNotEmpty && selectedIds.every(pinnedIds.contains);
+    final showExperimentThemes = ref.watch(showDebugMenuProvider);
+
+    final homeTitle = selectionMode
+        ? (selectedGroups.length == 1
+              ? SafaehUserText(
+                  selectedGroups.first.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : Text(
+                  'selected_count'.tr(
+                    namedArgs: {'count': selectedGroups.length.toString()},
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ))
+        : showExperimentThemes
+        ? const ExperimentTitle()
+        : Text(
+            appNameTranslationKey.tr(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+
+    void clearSelection() {
+      ref.read(selectedGroupIdsProvider.notifier).set({});
+    }
+
+    void updatePinnedSelection() {
+      final settings = ref.read(hisabSettingsProvidersProvider);
+      final ids = ref.read(selectedGroupIdsProvider);
+      if (settings == null || ids.isEmpty) return;
+
+      final list = ref
+          .read(homeListPinnedIdsProvider)
+          .split(',')
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toList();
+      if (selectionAllPinned) {
+        list.removeWhere(ids.contains);
+      } else {
+        for (final id in ids) {
+          if (!list.contains(id)) list.add(id);
+        }
+      }
+      ref
+          .read(settings.provider(homeListPinnedIdsSettingDef).notifier)
+          .set(list.join(','));
+      Log.info(
+        'Setting changed: ${homeListPinnedIdsSettingDef.key}=${list.length} items',
+      );
+      clearSelection();
+    }
+
+    Widget homeActions(BuildContext actionContext) {
+      final actions = <Widget>[];
+      if (selectionMode) {
+        actions.add(
+          IconButton(
+            icon: const Icon(Icons.push_pin),
+            onPressed: updatePinnedSelection,
+            tooltip: selectionAllPinned ? 'unpin'.tr() : 'pin'.tr(),
+          ),
+        );
+      } else {
+        if (ShellAppBarLeading.syncInActions(actionContext)) {
+          actions.add(const SyncStatusChip());
+        }
+        actions.add(
+          Semantics(
+            label: 'home_list_options'.tr(),
+            button: true,
+            child: IconButton(
+              icon: const Icon(Icons.view_list),
+              onPressed: () {
+                clearSelection();
+                HomePage.showListOptionsSheet(actionContext, ref);
+              },
+              tooltip: 'home_list_options'.tr(),
+            ),
+          ),
+        );
+        actions.add(
+          Semantics(
+            label: 'archived_groups'.tr(),
+            button: true,
+            child: IconButton(
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: () {
+                clearSelection();
+                actionContext.push(RoutePaths.archivedGroups);
+              },
+              tooltip: 'archived_groups'.tr(),
+            ),
+          ),
+        );
+      }
+      return Row(mainAxisSize: MainAxisSize.min, children: actions);
+    }
+
+    Widget settingsActions(BuildContext actionContext) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (ShellAppBarLeading.syncInActions(actionContext))
+            const SyncStatusChip(),
+          SafaehSettingsSearchButton(
+            isOpen: _settingsSearchOpen,
+            onPressed: _toggleSettingsSearch,
+            hintText: 'search'.tr(),
+          ),
+        ],
+      );
+    }
+
+    // Match Janan: equal leading/trailing slots keep the title on the
+    // physical center line while actions morph.
+    final chromeSlotWidth = ShellAppBarLeading.syncInActions(context)
+        ? kToolbarHeight * 3
+        : kToolbarHeight * 2;
+    final leadingChild = showHomeSelection
+        ? IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: clearSelection,
+            tooltip: 'cancel'.tr(),
+          )
+        : const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ShellAppBarLeading(fallback: SyncStatusChip()),
+              AppUpdateAppBarButton(),
+            ],
+          );
+
+    return _ShellMorphingAppBar(
+      controller: _mainPageController,
+      initialPage: _currentIndex,
+      titles: [homeTitle, Text('settings'.tr())],
+      leading: SizedBox(
+        width: chromeSlotWidth,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: leadingChild,
+        ),
+      ),
+      leadingWidth: chromeSlotWidth,
+      actionSlotWidth: chromeSlotWidth,
+      actionsBuilder: (actionContext, page) => Stack(
+        fit: StackFit.expand,
+        alignment: AlignmentDirectional.center,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: SafaehMorphingAppBarAction(
+              page: page,
+              targetPage: 0,
+              child: homeActions(actionContext),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: SafaehMorphingAppBarAction(
+              page: page,
+              targetPage: 1,
+              child: settingsActions(actionContext),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _onProfileSelected() {
+    HapticFeedback.lightImpact();
+    final scaffold = _shellScaffoldKey.currentState;
+    if (scaffold?.isDrawerOpen ?? false) {
+      scaffold!.closeDrawer();
+    }
+    // Account is a first-class shell route, not the Settings tab.
+    context.go(RoutePaths.profile);
   }
 
   void _syncReservedWidth({required bool showNavBar, required bool isDesktop}) {
@@ -305,14 +633,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     return Stack(
       children: [
         _buildMainContent(),
-        if (showNavBar &&
-            _currentIndex == 1 &&
-            LayoutBreakpoints.isMidBand(context))
-          const PositionedDirectional(
-            top: 8,
-            start: 4,
-            child: ShellMenuButton(),
-          ),
+        const Positioned(top: 0, left: 0, right: 0, child: ConnectionBanner()),
         if (showNavBar && _currentIndex == 0)
           Positioned(
             left: 16,
@@ -329,6 +650,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     context.locale;
 
     final showNavBar = _shouldShowNavBar();
+    final showShellAppBar = _shouldShowShellAppBar();
     final isDesktop = LayoutBreakpoints.isDesktopOrWider(context);
     final isMid = LayoutBreakpoints.isMidBand(context);
     final useWideShell = showNavBar && (isDesktop || isMid);
@@ -344,14 +666,18 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         children: [
           if (isDesktop)
             AppSidenav(
-              selectedIndex: widget.selectedIndex,
+              selectedIndex: _chromeSelectedIndex,
               onDestinationSelected: _onDestinationSelected,
+              onProfileSelected: _onProfileSelected,
               collapsed: _desktopNavCollapsed,
               onToggleCompact: _toggleDesktopNavCollapsed,
             ),
           Expanded(
             child: ShellDrawerScope(
-              openDrawer: () => _shellScaffoldKey.currentState?.openDrawer(),
+              // Keep callback identity stable so opening the drawer does not
+              // notify and rebuild every page that reads ShellDrawerScope.
+              openDrawer: _openShellDrawer,
+              closeDrawer: _closeShellDrawer,
               showMenuButton: isMid,
               menuButtonFocusNode: _menuButtonFocusNode,
               child: Scaffold(
@@ -364,6 +690,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                   }
                 },
                 drawer: isMid ? _buildTemporaryDrawer() : null,
+                appBar: showShellAppBar ? _buildMainAppBar() : null,
                 body: _buildContentStack(showNavBar: showNavBar),
               ),
             ),
@@ -382,12 +709,19 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       // hidden while the keyboard is visible; page-level scaffolds still
       // receive the insets and can resize their editing content normally.
       resizeToAvoidBottomInset: false,
+      appBar: showShellAppBar ? _buildMainAppBar() : null,
       body: Stack(
         children: [
           // The nav is an overlay. Let page content continue underneath it;
           // the Home and Settings lists add their own trailing clearance so
           // the final row can still be scrolled above the transparent bar.
           _buildMainContent(),
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ConnectionBanner(),
+          ),
           if (showMobileNavBar && _currentIndex == 0)
             const Positioned(
               left: 16,
@@ -425,7 +759,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
               right: 0,
               bottom: 16,
               child: FloatingNavBar(
-                selectedIndex: widget.selectedIndex,
+                selectedIndex: _chromeSelectedIndex,
                 onDestinationSelected: _onDestinationSelected,
                 destinations: [
                   FloatingNavDestination(
@@ -457,145 +791,110 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     final isMainPage =
         _isHomePath(widget.location) || widget.location == RoutePaths.settings;
 
-    final snap = _snapTabIndex;
-    if (snap) {
-      // Consumed this frame; avoid scheduling setState during build.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _snapTabIndex) {
-          setState(() => _snapTabIndex = false);
+    _ensureSettingsMounted();
+    final localeTag = Localizations.localeOf(context).toString();
+    final tabView = PageView(
+      key: const ValueKey<String>('shell_main_page_view'),
+      controller: _mainPageController,
+      onPageChanged: _onMainPageChanged,
+      children: [
+        _KeepAliveShellPage(
+          key: ValueKey<String>('shell-page-home-$localeTag'),
+          child: _homePage,
+        ),
+        _KeepAliveShellPage(
+          key: ValueKey<String>('shell-page-settings-$localeTag'),
+          child: _settingsPage!,
+        ),
+      ],
+    );
+    final routedTabView = NotificationListener<ScrollEndNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.axis == Axis.horizontal &&
+            notification.depth == 0) {
+          final settledPage =
+              (_mainPageController.page ?? _currentIndex.toDouble()).round();
+          _commitMainPageRoute(settledPage);
         }
-      });
-    }
-
-    // Home stays mounted; Settings mounts on first visit then stays alive so
-    // State survives archived round-trips.
-    // Tickers stay enabled under Offstage so an in-flight tab crossfade can
-    // finish (disabling TickerMode when leaving main stranded _animating).
-    // iOS web: skip Opacity crossfade — painting both tabs janks on XR-class GPUs.
-    final tabStack = _ShellTabCrossfade(
-      index: _currentIndex,
-      visible: isMainPage,
-      snap: snap || UiPerf.preferInstantShellTabs,
-      children: [_homePage, _settingsPage ?? const SizedBox.shrink()],
+        return false;
+      },
+      child: tabView,
     );
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        Offstage(offstage: !isMainPage, child: tabStack),
+        Offstage(offstage: !isMainPage, child: routedTabView),
         if (!isMainPage) widget.child,
       ],
     );
   }
 }
 
-/// Crossfades between sibling shell tabs without disposing their State.
-///
-/// Inactive tabs are [Offstage] after the fade so finders / semantics match
-/// [IndexedStack] (skip offstage). During the crossfade both stay onstage.
-class _ShellTabCrossfade extends StatefulWidget {
-  const _ShellTabCrossfade({
-    required this.index,
-    required this.visible,
-    required this.snap,
-    required this.children,
+/// Keeps the Safaeh app bar mounted while shell tabs move.
+/// [page] is listened to locally so a swipe or crossfade only rebuilds the
+/// app bar, not the entire shell.
+class _ShellMorphingAppBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _ShellMorphingAppBar({
+    required this.controller,
+    required this.initialPage,
+    required this.titles,
+    required this.leading,
+    required this.leadingWidth,
+    required this.actionSlotWidth,
+    required this.actionsBuilder,
   });
 
-  final int index;
-  final bool visible;
-  final bool snap;
-  final List<Widget> children;
+  final PageController controller;
+  final int initialPage;
+  final List<Widget> titles;
+  final Widget leading;
+  final double leadingWidth;
+  final double actionSlotWidth;
+  final Widget Function(BuildContext context, double page) actionsBuilder;
 
   @override
-  State<_ShellTabCrossfade> createState() => _ShellTabCrossfadeState();
-}
-
-class _ShellTabCrossfadeState extends State<_ShellTabCrossfade>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late int _shownIndex;
-  int? _fromIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _shownIndex = widget.index;
-    _controller = AnimationController(vsync: this, duration: AppMotion.shellTab)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _fromIndex = null;
-            _shownIndex = widget.index;
-            _controller.value = 0;
-          });
-        }
-      });
-  }
-
-  @override
-  void didUpdateWidget(_ShellTabCrossfade oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.snap || !widget.visible) {
-      _controller.stop();
-      _fromIndex = null;
-      _shownIndex = widget.index;
-      _controller.value = 0;
-      return;
-    }
-    if (oldWidget.index != widget.index) {
-      _fromIndex = _shownIndex;
-      _shownIndex = widget.index;
-      _controller.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
   @override
   Widget build(BuildContext context) {
-    final animating = _controller.isAnimating || _fromIndex != null;
     return AnimatedBuilder(
-      animation: _controller,
+      animation: controller,
       builder: (context, _) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            for (var i = 0; i < widget.children.length; i++)
-              _buildTab(i, animating: animating),
-          ],
+        final currentPage = controller.hasClients
+            ? (controller.page ?? initialPage.toDouble())
+            : initialPage.toDouble();
+        return SafaehMorphingAppBar(
+          page: currentPage,
+          titles: titles,
+          leading: leading,
+          leadingWidth: leadingWidth,
+          actionsBuilder: actionsBuilder,
+          actionSlotWidth: actionSlotWidth,
         );
       },
     );
   }
+}
 
-  Widget _buildTab(int i, {required bool animating}) {
-    final isTarget = i == widget.index;
-    final isFrom = i == _fromIndex;
-    double opacity;
-    if (!animating || _fromIndex == null) {
-      opacity = isTarget ? 1.0 : 0.0;
-    } else if (isTarget) {
-      opacity = AppMotion.enterCurve.transform(_controller.value);
-    } else if (isFrom) {
-      opacity = 1.0 - AppMotion.enterCurve.transform(_controller.value);
-    } else {
-      opacity = 0.0;
-    }
+class _KeepAliveShellPage extends StatefulWidget {
+  const _KeepAliveShellPage({super.key, required this.child});
 
-    final show = isTarget || (animating && isFrom);
-    return IgnorePointer(
-      ignoring: !isTarget,
-      child: Offstage(
-        offstage: !show,
-        child: TickerMode(
-          enabled: show,
-          child: Opacity(opacity: opacity, child: widget.children[i]),
-        ),
-      ),
-    );
+  final Widget child;
+
+  @override
+  State<_KeepAliveShellPage> createState() => _KeepAliveShellPageState();
+}
+
+class _KeepAliveShellPageState extends State<_KeepAliveShellPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

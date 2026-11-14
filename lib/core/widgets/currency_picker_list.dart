@@ -1,6 +1,6 @@
 import 'package:currency_picker/currency_picker.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// In-app currency list for the picker bottom sheet.
 ///
@@ -146,6 +146,10 @@ class _AppCurrencyPickerListState extends State<AppCurrencyPickerList> {
           ),
         Expanded(
           child: ListView(
+            // The sheet host owns safe-area insets. An implicit ListView
+            // padding would reapply the screen's top inset between the search
+            // field and the first currency row.
+            padding: EdgeInsets.zero,
             children: [
               if (isSearching) ...[
                 ...searchList.map((currency) => _listRow(context, currency)),
@@ -167,72 +171,126 @@ class _AppCurrencyPickerListState extends State<AppCurrencyPickerList> {
   }
 
   Widget _listRow(BuildContext context, Currency currency) {
+    return AppCurrencyListRow(
+      currency: currency,
+      showFlag: widget.showFlag,
+      showCurrencyCode: widget.showCurrencyCode,
+      showCurrencyName: widget.showCurrencyName,
+      onTap: () {
+        widget.onSelect(currency);
+        final navigator = Navigator.of(context, rootNavigator: true);
+        if (navigator.canPop()) navigator.pop();
+      },
+    );
+  }
+}
+
+/// Currency row shared by pickers and custom currency editors.
+class AppCurrencyListRow extends StatelessWidget {
+  const AppCurrencyListRow({
+    super.key,
+    required this.currency,
+    this.onTap,
+    this.trailing,
+    this.showFlag = true,
+    this.showCurrencyCode = true,
+    this.showCurrencyName = true,
+  }) : assert(showCurrencyCode || showCurrencyName);
+
+  static const _rowHorizontalPadding = 16.0;
+  static const _symbolHorizontalPadding = 16.0;
+  static const _leadingGap = 16.0;
+  static const _flagSize = 28.0;
+  static const _symbolMaxWidth = 80.0;
+
+  final Currency currency;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final bool showFlag;
+  final bool showCurrencyCode;
+  final bool showCurrencyName;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final titleStyle = theme.textTheme.titleMedium;
     final subtitleStyle = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final signStyle = theme.textTheme.titleMedium;
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: 9,
+        horizontal: _rowHorizontalPadding,
+      ),
+      child: Row(
+        children: [
+          if (showFlag) ...[_flag(context), const SizedBox(width: _leadingGap)],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (showCurrencyCode)
+                  Text(
+                    currency.code,
+                    style: titleStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                if (showCurrencyName)
+                  Text(
+                    currency.name,
+                    style: showCurrencyCode
+                        ? (subtitleStyle ?? titleStyle)
+                        : titleStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: _symbolHorizontalPadding,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _symbolMaxWidth),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  currency.symbol,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: titleStyle?.copyWith(height: 1.0),
+                ),
+              ),
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
 
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        canRequestFocus: false,
-        onTap: () {
-          widget.onSelect(currency);
-          final navigator = Navigator.of(context, rootNavigator: true);
-          if (navigator.canPop()) navigator.pop();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9.0, horizontal: 8.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Expanded(
-                child: Row(
-                  children: [
-                    const SizedBox(width: 15),
-                    if (widget.showFlag) ...[
-                      _flagWidget(context, currency),
-                      const SizedBox(width: 15),
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (widget.showCurrencyCode)
-                            Text(currency.code, style: titleStyle!),
-                          if (widget.showCurrencyName)
-                            Text(
-                              currency.name,
-                              style: widget.showCurrencyCode
-                                  ? (subtitleStyle ?? titleStyle)
-                                  : titleStyle,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(currency.symbol, style: signStyle!),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: onTap == null
+          ? row
+          : InkWell(canRequestFocus: false, onTap: onTap, child: row),
     );
   }
 
-  Widget _flagWidget(BuildContext context, Currency currency) {
-    if (currency.flag != null && !currency.isFlagImage) {
-      return Text(
-        CurrencyUtils.currencyToEmoji(currency),
-        style: Theme.of(context).textTheme.headlineSmall,
-      );
-    }
-    return const SizedBox(width: 27, height: 27);
+  Widget _flag(BuildContext context) {
+    final child = (currency.flag != null && !currency.isFlagImage)
+        ? Text(
+            CurrencyUtils.currencyToEmoji(currency),
+            style: Theme.of(context).textTheme.headlineSmall,
+            maxLines: 1,
+          )
+        : const SizedBox.shrink();
+    return SizedBox(
+      width: _flagSize,
+      height: _flagSize,
+      child: FittedBox(fit: BoxFit.contain, child: child),
+    );
   }
 }

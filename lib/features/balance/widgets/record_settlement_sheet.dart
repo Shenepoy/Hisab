@@ -1,7 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:safaeh/safaeh.dart';
 
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
@@ -9,16 +12,15 @@ import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/services/settle_up_service.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/user_text.dart';
-import '../../../core/widgets/amount_text.dart';
 import '../../../core/widgets/participant_avatar.dart';
+import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../providers/balance_provider.dart';
 import '../../groups/providers/groups_provider.dart';
+import '../../payment_destinations/providers/payment_destination_providers.dart';
 
 /// Show a confirmation bottom sheet to record a settlement payment.
 /// Returns `true` if the settlement was recorded, `false` if cancelled.
@@ -33,7 +35,7 @@ Future<bool> showRecordSettlementSheet(
   String? fromAvatarId,
   String? toAvatarId,
 }) async {
-  final result = await showResponsiveSheet<bool>(
+  final result = await showResponsiveSheet<_SettlementConfirmationResult>(
     context: context,
     title: 'record_settlement'.tr(),
     useSafeArea: true,
@@ -48,7 +50,7 @@ Future<bool> showRecordSettlementSheet(
       toAvatarId: toAvatarId,
     ),
   );
-  if (result == true) {
+  if (result != null) {
     // Create the transfer expense
     try {
       final group = await ref.read(groupRepositoryProvider).getById(groupId);
@@ -82,12 +84,10 @@ Future<bool> showRecordSettlementSheet(
         updatedAt: DateTime.now(),
         transactionType: TransactionType.transfer,
         toParticipantId: settlement.toParticipantId,
+        paymentDestinationId: result.destination?.id,
+        paymentDestinationSnapshot: result.destination?.toSnapshot(),
       );
       await ref.read(expenseRepositoryProvider).create(expense);
-      // Force an immediate refresh so the Balance tab reflects the new transfer
-      // even when repository stream updates arrive slightly later.
-      ref.invalidate(expensesByGroupProvider(groupId));
-      ref.invalidate(groupBalanceProvider(groupId));
       Log.info(
         'Settlement recorded: $fromName -> $toName for ${settlement.amountCents} cents',
       );
@@ -104,7 +104,13 @@ Future<bool> showRecordSettlementSheet(
   return false;
 }
 
-class _RecordSettlementSheet extends ConsumerWidget {
+class _SettlementConfirmationResult {
+  const _SettlementConfirmationResult(this.destination);
+
+  final PaymentDestination? destination;
+}
+
+class _RecordSettlementSheet extends ConsumerStatefulWidget {
   final String groupId;
   final String currencyCode;
   final SettlementTransaction settlement;
@@ -124,7 +130,24 @@ class _RecordSettlementSheet extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RecordSettlementSheet> createState() =>
+      _RecordSettlementSheetState();
+}
+
+class _RecordSettlementSheetState
+    extends ConsumerState<_RecordSettlementSheet> {
+  PaymentDestination? _selectedDestination;
+
+  String get groupId => widget.groupId;
+  String get currencyCode => widget.currencyCode;
+  SettlementTransaction get settlement => widget.settlement;
+  String get fromName => widget.fromName;
+  String get toName => widget.toName;
+  String? get fromAvatarId => widget.fromAvatarId;
+  String? get toAvatarId => widget.toAvatarId;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final formattedAmount = CurrencyFormatter.formatCents(
@@ -156,28 +179,39 @@ class _RecordSettlementSheet extends ConsumerWidget {
     final pairNet = fromOwesTotal - toOwesTotal;
     final explainsTransfer = fromOwesItems.isNotEmpty || toOwesItems.isNotEmpty;
     final isOptimized = explainsTransfer && pairNet != settlement.amountCents;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!LayoutBreakpoints.isTabletOrWider(context)) ...[
-            Text(
-              'record_settlement'.tr(),
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+    final participantsAsync = ref.watch(participantsByGroupProvider(groupId));
+    final recipient = participantsAsync.asData?.value
+        .where((participant) => participant.id == settlement.toParticipantId)
+        .firstOrNull;
+    final recipientUserId = recipient?.userId;
+    final destinationsAsync = recipientUserId == null
+        ? null
+        : ref.watch(
+            paymentDestinationsForRecipientProvider(
+              PaymentDestinationRecipientQuery(
+                groupId: groupId,
+                ownerUserId: recipientUserId,
               ),
             ),
-            const SizedBox(height: 12),
-          ],
+          );
+    final destinations = destinationsAsync?.asData?.value ?? const [];
+    final defaultDestination = destinations
+        .where((destination) => destination.isDefault)
+        .firstOrNull;
+    final selectedDestination = _selectedDestination ?? defaultDestination;
+
+    return buildSheetShell(
+      context,
+      title: 'record_settlement'.tr(),
+      showTitleInBody: false,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           DecoratedBox(
-            decoration: AccentSurfaces.panel(cs, subtle: context.subtleAccents),
+            decoration: SafaehAccentSurfaces.panel(
+              cs,
+              subtle: context.safaehSubtleAccents,
+            ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
               child: Column(
@@ -212,14 +246,14 @@ class _RecordSettlementSheet extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  AmountText(
+                  SafaehLtrText(
                     formattedAmount,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  UserText(
+                  SafaehUserText(
                     'record_settlement_confirm'.tr(
                       namedArgs: {
                         'from': isolateBidi(fromName),
@@ -248,7 +282,7 @@ class _RecordSettlementSheet extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           DecoratedBox(
-            decoration: AccentSurfaces.flatPanel(cs),
+            decoration: SafaehAccentSurfaces.flatPanel(cs),
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.35,
@@ -278,7 +312,8 @@ class _RecordSettlementSheet extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (fromOwesItems.isNotEmpty) ...[
-                            _BreakdownSectionHeader(
+                            SafaehSectionHeader(
+                              compact: true,
                               label: 'settlement_paid_by'.tr(
                                 namedArgs: {'name': isolateBidi(toName)},
                               ),
@@ -295,7 +330,8 @@ class _RecordSettlementSheet extends ConsumerWidget {
                           if (toOwesItems.isNotEmpty) ...[
                             if (fromOwesItems.isNotEmpty)
                               const SizedBox(height: 8),
-                            _BreakdownSectionHeader(
+                            SafaehSectionHeader(
+                              compact: true,
                               label: 'settlement_paid_by'.tr(
                                 namedArgs: {'name': isolateBidi(fromName)},
                               ),
@@ -328,7 +364,7 @@ class _RecordSettlementSheet extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
-                                AmountText(
+                                SafaehLtrText(
                                   CurrencyFormatter.formatCents(
                                     settlement.amountCents,
                                     currencyCode,
@@ -354,27 +390,200 @@ class _RecordSettlementSheet extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (!LayoutBreakpoints.isTabletOrWider(context))
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text('cancel'.tr()),
-                ),
-              if (!LayoutBreakpoints.isTabletOrWider(context))
-                const SizedBox(width: 12),
-              FilledButton.icon(
-                onPressed: () => Navigator.of(context).pop(true),
-                icon: const Icon(Icons.check),
-                label: Text('record_settlement'.tr()),
+          if (recipientUserId == null) ...[
+            const SizedBox(height: 14),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('payment_destination_unlinked'.tr()),
               ),
-            ],
-          ),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            _PaymentDestinationSection(
+              destinationsAsync: destinationsAsync,
+              destinations: destinations,
+              selected: selectedDestination,
+              onSelected: (destination) =>
+                  setState(() => _selectedDestination = destination),
+            ),
+          ],
         ],
       ),
+      actions: [
+        if (!LayoutBreakpoints.isTabletOrWider(context))
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text('cancel'.tr()),
+          ),
+        FilledButton.icon(
+          onPressed: () =>
+              Navigator.of(context)
+                  .pop(_SettlementConfirmationResult(selectedDestination)),
+          icon: const Icon(Icons.check),
+          label: Text('record_settlement'.tr()),
+        ),
+      ],
     );
+  }
+}
+
+class _PaymentDestinationSection extends StatelessWidget {
+  const _PaymentDestinationSection({
+    required this.destinationsAsync,
+    required this.destinations,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final AsyncValue<List<PaymentDestination>>? destinationsAsync;
+  final List<PaymentDestination> destinations;
+  final PaymentDestination? selected;
+  final ValueChanged<PaymentDestination?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'payment_destination_settlement_title'.tr(),
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'payment_destination_settlement_hint'.tr(),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (destinationsAsync?.isLoading == true)
+              const LinearProgressIndicator()
+            else if (destinationsAsync?.hasError == true)
+              Text('payment_destination_unavailable'.tr())
+            else if (destinations.isEmpty)
+              Text('payment_destination_none_shared'.tr())
+            else ...[
+              for (final destination in destinations)
+                RadioListTile<String>(
+                  contentPadding: EdgeInsets.zero,
+                  value: destination.id,
+                  groupValue: selected?.id,
+                  title: Text(destination.label),
+                  subtitle: Text(
+                    [destination.provider, destination.maskedIdentifier]
+                        .whereType<String>()
+                        .where((value) => value.isNotEmpty)
+                        .join(' · '),
+                  ),
+                  onChanged: (_) => onSelected(destination),
+                ),
+              if (selected != null)
+                _PaymentDestinationDetails(destination: selected!),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => onSelected(null),
+                  child: Text('payment_destination_no_selection'.tr()),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentDestinationDetails extends StatelessWidget {
+  const _PaymentDestinationDetails({required this.destination});
+
+  final PaymentDestination destination;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = _details();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1),
+        const SizedBox(height: 8),
+        for (final line in lines)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: SelectableText(line)),
+              IconButton(
+                tooltip: 'copy'.tr(),
+                icon: const Icon(Icons.copy_outlined, size: 18),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: line));
+                  if (context.mounted) context.showToast('copied'.tr());
+                },
+              ),
+              if (line == destination.paymentUrl)
+                IconButton(
+                  tooltip: 'open'.tr(),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  onPressed: () async {
+                    final url = Uri.tryParse(line);
+                    if (url != null &&
+                        url.scheme.toLowerCase() == 'https' &&
+                        url.host.isNotEmpty) {
+                      await launchUrl(url);
+                    }
+                  },
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  List<String> _details() {
+    switch (destination.type) {
+      case PaymentDestinationType.bankTransfer:
+        return [
+          if (destination.accountHolderName?.isNotEmpty == true)
+            destination.accountHolderName!,
+          if (destination.bankName?.isNotEmpty == true) destination.bankName!,
+          if (destination.iban?.isNotEmpty == true) destination.iban!,
+          if (destination.accountNumber?.isNotEmpty == true)
+            destination.accountNumber!,
+          if (destination.routingCode?.isNotEmpty == true)
+            destination.routingCode!,
+          if (destination.branchCode?.isNotEmpty == true)
+            destination.branchCode!,
+          if (destination.instructions?.isNotEmpty == true)
+            destination.instructions!,
+        ];
+      case PaymentDestinationType.wallet:
+        return [
+          if (destination.walletProvider?.isNotEmpty == true)
+            destination.walletProvider!,
+          if (destination.walletHandle?.isNotEmpty == true)
+            destination.walletHandle!,
+          if (destination.walletPhone?.isNotEmpty == true)
+            destination.walletPhone!,
+          if (destination.instructions?.isNotEmpty == true)
+            destination.instructions!,
+        ];
+      case PaymentDestinationType.paymentLink:
+        return [
+          if (destination.paymentUrl?.isNotEmpty == true)
+            destination.paymentUrl!,
+          if (destination.instructions?.isNotEmpty == true)
+            destination.instructions!,
+        ];
+    }
   }
 }
 
@@ -406,7 +615,7 @@ class _SheetPerson extends StatelessWidget {
           textStyle: theme.textTheme.titleSmall,
         ),
         const SizedBox(height: 8),
-        UserText(
+        SafaehUserText(
           name,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -451,27 +660,6 @@ class _PaymentFlowArrow extends StatelessWidget {
   }
 }
 
-class _BreakdownSectionHeader extends StatelessWidget {
-  final String label;
-
-  const _BreakdownSectionHeader({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: UserText(
-        label,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
 class _BreakdownLine extends StatelessWidget {
   final String title;
   final int amountCents;
@@ -496,7 +684,7 @@ class _BreakdownLine extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: UserText(
+            child: SafaehUserText(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -504,7 +692,7 @@ class _BreakdownLine extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          AmountText(
+          SafaehLtrText(
             '$prefix$amount',
             style: theme.textTheme.bodyMedium?.copyWith(
               fontWeight: FontWeight.w600,

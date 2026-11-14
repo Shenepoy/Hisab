@@ -2,32 +2,29 @@ import 'dart:math' as math;
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/platform/ui_perf.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/user_text.dart';
 import '../../../core/widgets/anchored_dropdown_chip.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/widgets/sheet_helpers.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../../expenses/category_icons.dart';
 import '../../expenses/widgets/breakdown_pie_chart.dart';
 import '../../expenses/widgets/filtered_expenses_sheet.dart';
 import '../providers/group_analytics_provider.dart';
-import '../widgets/group_section_header.dart';
 
 const _kBreakdownPreviewCount = 6;
 
@@ -103,7 +100,8 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
             if (!didPop) popOrGo(context, groupPath);
           },
           child: Scaffold(
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -161,7 +159,8 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
         }
         return _analyticsShell(
           context,
-          body: ConstrainedContent(
+          body: SafaehContentBand(
+            railAware: true,
             child: _buildContent(context, data, uiState),
           ),
         );
@@ -193,7 +192,7 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(ThemeConfig.spacingM),
-            decoration: AccentSurfaces.flatPanel(theme.colorScheme),
+            decoration: SafaehAccentSurfaces.flatPanel(theme.colorScheme),
             child: Row(
               children: [
                 Icon(
@@ -383,9 +382,10 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
               : resolveTagLabel(tagId, data.tags);
           return _DropdownOption(id: tagId, label: label);
         }).toList()..sort(
-          (a, b) => _translateCategoryLike(a.label).toLowerCase().compareTo(
-            _translateCategoryLike(b.label).toLowerCase(),
-          ),
+          (a, b) =>
+              _translateCategoryLike(a.label)
+                  .toLowerCase()
+                  .compareTo(_translateCategoryLike(b.label).toLowerCase()),
         );
 
     final selectedCategoryLabel = _tagId == null
@@ -506,11 +506,11 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
         ThemeConfig.spacingS + ThemeConfig.spacingXS,
         ThemeConfig.spacingS,
       ),
-      decoration: AccentSurfaces.flatPanel(Theme.of(context).colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(Theme.of(context).colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GroupSectionHeader(label: 'analytics_filters'.tr()),
+          SafaehSectionHeader(label: 'analytics_filters'.tr()),
           const SizedBox(height: ThemeConfig.spacingS + 2),
           Row(
             children: [
@@ -666,71 +666,16 @@ class _KpiGrid extends StatelessWidget {
       // sub-pixel bottom overflow on some text scales / densities.
       childAspectRatio: 2.6,
       children: [
-        _KpiCard(label: 'analytics_kpi_total'.tr(), value: total),
-        _KpiCard(
+        SafaehKpiCard(label: 'analytics_kpi_total'.tr(), value: total),
+        SafaehKpiCard(
           label: isPersonal
               ? 'analytics_kpi_my_spend_personal'.tr()
               : 'analytics_kpi_my_spend'.tr(),
           value: mine,
         ),
-        _KpiCard(label: 'analytics_kpi_avg_day'.tr(), value: avgPerDay),
-        _KpiCard(label: 'analytics_kpi_transactions'.tr(), value: txCount),
+        SafaehKpiCard(label: 'analytics_kpi_avg_day'.tr(), value: avgPerDay),
+        SafaehKpiCard(label: 'analytics_kpi_transactions'.tr(), value: txCount),
       ],
-    );
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: ThemeConfig.spacingS + 2,
-        vertical: ThemeConfig.spacingXS + 2,
-      ),
-      decoration: AccentSurfaces.panel(
-        theme.colorScheme,
-        subtle: context.subtleAccents,
-        radius: 12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              height: 1.1,
-            ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              value,
-              maxLines: 1,
-              softWrap: false,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                height: 1.1,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -768,13 +713,13 @@ class _TrendChartCard extends StatelessWidget {
       padding: const EdgeInsets.all(
         ThemeConfig.spacingS + ThemeConfig.spacingXS,
       ),
-      decoration: AccentSurfaces.flatPanel(theme.colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(theme.colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: GroupSectionHeader(label: title)),
+              Expanded(child: SafaehSectionHeader(label: title)),
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () async {
@@ -869,8 +814,8 @@ class _TrendChartCard extends StatelessWidget {
   }
 
   String _formatAxisCents(int amountCents) {
-    final absCents = amountCents.abs();
-    final units = absCents / 100.0;
+    final factor = CurrencyHelpers.minorUnitFactor(currencyCode);
+    final units = amountCents.abs() / factor;
     final sign = amountCents < 0 ? '-' : '';
     if (units >= 1000000) {
       return '$sign${(units / 1000000).toStringAsFixed(1)}M';
@@ -881,7 +826,7 @@ class _TrendChartCard extends StatelessWidget {
     if (units == units.roundToDouble()) {
       return '$sign${units.toStringAsFixed(0)}';
     }
-    return '$sign${CurrencyFormatter.formatCompactCents(amountCents)}';
+    return '$sign${CurrencyFormatter.formatCompactCents(amountCents, currencyCode)}';
   }
 
   List<AnalyticsTrendChartMode> get _availableModes => isPersonal
@@ -1086,9 +1031,9 @@ class _TrendChartCard extends StatelessWidget {
                     )
                     .toList(),
                 touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (touchedSpot) => Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.88),
+                  getTooltipColor: (touchedSpot) =>
+                      Theme.of(context).colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.88),
                   tooltipBorderRadius: BorderRadius.circular(10),
                   tooltipPadding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1334,9 +1279,8 @@ class _TrendChartCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: ThemeConfig.spacingM),
         child: Text(
           'analytics_empty_chart'.tr(),
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ),
     );
@@ -1486,7 +1430,7 @@ class _LegendChip extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 5),
-        UserText(label, style: Theme.of(context).textTheme.labelMedium),
+        SafaehUserText(label, style: Theme.of(context).textTheme.labelMedium),
       ],
     );
   }
@@ -1552,13 +1496,13 @@ class _BreakdownBarsCardState extends State<_BreakdownBarsCard> {
       padding: const EdgeInsets.all(
         ThemeConfig.spacingS + ThemeConfig.spacingXS,
       ),
-      decoration: AccentSurfaces.flatPanel(theme.colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(theme.colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: GroupSectionHeader(label: widget.title)),
+              Expanded(child: SafaehSectionHeader(label: widget.title)),
               if (widget.allowPieMode && widget.onModeChanged != null)
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
@@ -1736,7 +1680,7 @@ class _BreakdownBarsCardState extends State<_BreakdownBarsCard> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              UserText(
+                              SafaehUserText(
                                 label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2151,7 +2095,7 @@ class _BreakdownBarsCardState extends State<_BreakdownBarsCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          UserText(
+                          SafaehUserText(
                             label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

@@ -12,9 +12,9 @@ import '../../core/repository/household_balance_reassignment_repository.dart';
 import '../../domain/domain.dart';
 import 'backup_limits.dart';
 
-const int kBackupSchemaVersion = 3;
+const int kBackupSchemaVersion = 5;
 
-/// Export groups (optionally filtered) to a JSON-serializable map (schema v3).
+/// Export groups (optionally filtered) to a JSON-serializable map (schema v5).
 Future<Map<String, dynamic>> exportDataToJson({
   required IGroupRepository groupRepo,
   required IParticipantRepository participantRepo,
@@ -89,6 +89,7 @@ Map<String, dynamic> _groupToMap(Group g) => {
   'archivedAt': g.archivedAt?.toIso8601String(),
   'isPersonal': g.isPersonal,
   'budgetAmountCents': g.budgetAmountCents,
+  'defaultExpenseCurrencyCode': g.defaultExpenseCurrencyCode,
 };
 
 Map<String, dynamic> _participantToMap(Participant p) => {
@@ -121,11 +122,14 @@ Map<String, dynamic> _expenseToMap(Expense e) => {
   'updatedAt': e.updatedAt.toIso8601String(),
   'transactionType': e.transactionType.name,
   'toParticipantId': e.toParticipantId,
+  'paymentDestinationId': e.paymentDestinationId,
+  'paymentDestinationSnapshot': e.paymentDestinationSnapshot?.toJson(),
   'tag': e.tag,
   'lineItems': e.lineItems?.map((l) => l.toJson()).toList(),
   'imagePath': e.imagePath,
   'imagePaths': e.imagePaths,
   'householdSplitSnapshotJson': e.householdSplitSnapshotJson,
+  'location': e.location?.toJson(),
 };
 
 Map<String, dynamic> _householdReassignmentToMap(
@@ -163,7 +167,7 @@ class BackupParseResult {
   final List<String> warnings;
 }
 
-/// Validate and parse backup JSON (schema v1, v2, or v3).
+/// Validate and parse backup JSON (schema v1 through v5).
 BackupParseResult parseBackupJson(String jsonString) {
   if (jsonString.length > BackupLimits.maxFileBytes) {
     return const BackupParseResult(errorMessageKey: 'backup_parse_too_large');
@@ -176,7 +180,7 @@ BackupParseResult parseBackupJson(String jsonString) {
       );
     }
     final version = map['version'] as int?;
-    if (version == null || (version != 1 && version != 2 && version != 3)) {
+    if (version == null || (version < 1 || version > 5)) {
       return const BackupParseResult(
         errorMessageKey: 'backup_parse_unsupported_version',
       );
@@ -302,6 +306,9 @@ Group _mapToGroup(Map<String, dynamic> m) {
         : null,
     isPersonal: m['isPersonal'] == true,
     budgetAmountCents: (m['budgetAmountCents'] as num?)?.toInt(),
+    defaultExpenseCurrencyCode: _optionalCurrencyCode(
+      m['defaultExpenseCurrencyCode'] as String?,
+    ),
   );
 }
 
@@ -379,6 +386,11 @@ Expense _mapToExpense(Map<String, dynamic> m, int version) {
       orElse: () => TransactionType.expense,
     ),
     toParticipantId: m['toParticipantId'] as String?,
+    // Backups intentionally do not contain live destination rows. Keep the
+    // safe historical snapshot, but never reconnect a restored transfer to a
+    // destination ID that may belong to another account or cloud project.
+    paymentDestinationId: null,
+    paymentDestinationSnapshot: _paymentDestinationSnapshot(m),
     tag: _clampStrNullable(m['tag'] as String?, BackupLimits.maxTagLabel),
     lineItems: lineItems
         ?.map((e) => ReceiptLineItem.fromJson(e as Map<String, dynamic>))
@@ -386,7 +398,30 @@ Expense _mapToExpense(Map<String, dynamic> m, int version) {
     imagePath: imagePaths?.isNotEmpty == true ? imagePaths!.first : null,
     imagePaths: imagePaths,
     householdSplitSnapshotJson: m['householdSplitSnapshotJson'] as String?,
+    location: version >= 5 ? _expenseLocation(m) : null,
   );
+}
+
+ExpenseLocation? _expenseLocation(Map<String, dynamic> map) {
+  final raw = map['location'];
+  if (raw is! Map) return null;
+  try {
+    return ExpenseLocation.fromJson(Map<String, dynamic>.from(raw));
+  } catch (_) {
+    return null;
+  }
+}
+
+PaymentDestinationSnapshot? _paymentDestinationSnapshot(
+  Map<String, dynamic> map,
+) {
+  final raw = map['paymentDestinationSnapshot'];
+  if (raw is! Map) return null;
+  try {
+    return PaymentDestinationSnapshot.fromJson(Map<String, dynamic>.from(raw));
+  } catch (_) {
+    return null;
+  }
 }
 
 List<String>? _backupImagePaths(Map<String, dynamic> m) {
@@ -533,6 +568,12 @@ String _currencyCode(String? raw) {
   final c = (raw ?? 'USD').trim().toUpperCase();
   if (c.length == 3) return c;
   return 'USD';
+}
+
+String? _optionalCurrencyCode(String? raw) {
+  final c = raw?.trim().toUpperCase();
+  if (c == null || c.length != 3) return null;
+  return c;
 }
 
 /// Strip network image paths from an expense (import safety).

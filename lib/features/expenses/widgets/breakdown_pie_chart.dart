@@ -1,9 +1,9 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:safaeh/safaeh.dart';
 
 import '../../../core/utils/currency_formatter.dart';
-import '../../../core/widgets/user_text.dart';
 
 /// One slice in a standardized breakdown donut chart.
 class BreakdownPieSlice {
@@ -28,7 +28,7 @@ class BreakdownPieSlice {
   final bool canOpen;
 }
 
-/// Shared donut chart used by group analytics.
+/// Shared donut chart used by profile + group analytics.
 ///
 /// Interaction:
 /// - 1st tap on a slice → select (center shows amount)
@@ -427,7 +427,7 @@ class _DefaultLegendRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: UserText(
+                  child: SafaehUserText(
                     slice.label,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,

@@ -16,6 +16,8 @@ String scannerPatternDisplayName(String name) {
     case 'scanner_pattern_taught':
     case 'Taught from sample':
       return 'scanner_pattern_taught'.tr();
+    case 'scanner_pattern_manual':
+      return 'scanner_pattern_manual'.tr();
     default:
       return name;
   }

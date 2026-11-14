@@ -1,14 +1,11 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:safaeh/safaeh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/layout/layout_breakpoints.dart';
-import '../../../core/layout/responsive_sheet.dart';
-import '../../../core/motion/app_motion.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
-import '../../../core/widgets/user_text.dart';
+import '../../../core/widgets/feature_info_sheet.dart';
+import '../../../core/widgets/sheet_helpers.dart';
 import '../../../domain/domain.dart';
 
 /// SharedPreferences key: user has dismissed the Balance settle explainer.
@@ -107,106 +104,49 @@ Future<void> showSettleUpExplainerSheet(
   BuildContext context, {
   bool markSeenOnDismiss = false,
 }) async {
-  await showResponsiveSheet<void>(
-    context: context,
-    title: LayoutBreakpoints.isTabletOrWider(context)
-        ? 'settle_up_explainer_title'.tr()
-        : null,
-    maxHeight: MediaQuery.of(context).size.height * 0.75,
-    isScrollControlled: true,
-    centerInFullViewport: true,
-    child: Builder(
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              MediaQuery.of(ctx).padding.bottom + ThemeConfig.spacingM,
-            ),
-            child: SettleUpExplainerBody(
-              onGotIt: () async {
-                if (markSeenOnDismiss) {
-                  await markSettleExplainerSeen();
-                }
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-            ),
-          ),
-        ),
-      ),
-    ),
+  await showFeatureInfoSheet(
+    context,
+    title: 'settle_up_explainer_title'.tr(),
+    steps: settleUpExplainerSteps(),
   );
   if (markSeenOnDismiss) {
     await markSettleExplainerSeen();
   }
 }
 
-/// Three-beat explainer body shared by Balance and settings/create.
-class SettleUpExplainerBody extends StatelessWidget {
-  final VoidCallback? onGotIt;
+/// Three beats shared by Balance and settings/create.
+List<FeatureInfoStep> settleUpExplainerSteps() => [
+  FeatureInfoStep(
+    icon: Icons.account_balance_wallet_outlined,
+    title: 'settle_up_explainer_balance_title'.tr(),
+    description: 'settle_up_explainer_balance'.tr(),
+  ),
+  FeatureInfoStep(
+    icon: Icons.swap_horiz_rounded,
+    title: 'settle_up_explainer_suggestions_title'.tr(),
+    description: 'settle_up_explainer_suggestions'.tr(),
+  ),
+  FeatureInfoStep(
+    icon: Icons.touch_app_outlined,
+    title: 'settle_up_explainer_one_at_a_time_title'.tr(),
+    description: 'settle_up_explainer_one_at_a_time'.tr(),
+  ),
+];
 
-  const SettleUpExplainerBody({super.key, this.onGotIt});
+/// Explainer body without the sheet chrome (tests, embedded previews).
+class SettleUpExplainerBody extends StatelessWidget {
+  const SettleUpExplainerBody({super.key, this.onPrimary});
+
+  final VoidCallback? onPrimary;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final steps = <(IconData, String)>[
-      (
-        Icons.account_balance_wallet_outlined,
-        'settle_up_explainer_balance'.tr(),
-      ),
-      (Icons.swap_horiz_rounded, 'settle_up_explainer_suggestions'.tr()),
-      (Icons.touch_app_outlined, 'settle_up_explainer_one_at_a_time'.tr()),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!LayoutBreakpoints.isTabletOrWider(context)) ...[
-          Text(
-            'settle_up_explainer_title'.tr(),
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-        for (var i = 0; i < steps.length; i++) ...[
-          if (i > 0) const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(steps[i].$1, size: 20, color: colorScheme.primary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  steps[i].$2,
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
-                ),
-              ),
-            ],
-          ),
-        ],
-        if (onGotIt != null) ...[
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: onGotIt,
-            child: Text('settle_up_explainer_got_it'.tr()),
-          ),
-        ],
-      ],
+    return FeatureInfoBody(
+      steps: settleUpExplainerSteps(),
+      primaryLabel: onPrimary == null
+          ? null
+          : 'settle_up_explainer_got_it'.tr(),
+      onPrimary: onPrimary,
     );
   }
 }
@@ -216,30 +156,24 @@ Future<SettlementMethod?> showSettlementMethodPickerSheet(
   BuildContext context, {
   required SettlementMethod selected,
 }) {
-  return showSafaehPicker<SettlementMethod>(
-    context: context,
+  return showOptionPickerSheet<SettlementMethod>(
+    context,
     title: 'settlement_method'.tr(),
-    titleBuilder: (ctx, style) => UserText(
-      'settlement_method'.tr(),
-      style: style,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
     selected: selected,
-    footer: 'settlement_picker_footer'.tr(),
-    fadeScale: ({required animation, required child}) =>
-        AppMotion.buildFadeScaleTransition(animation: animation, child: child),
-    slideUp: ({required animation, required child}) =>
-        AppMotion.buildSlideUpTransition(animation: animation, child: child),
+    header: Text(
+      'settlement_picker_footer'.tr(),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
     options: [
       for (final method in SettlementMethod.values)
-        SafaehOption(
+        SheetPickerOption(
           value: method,
           label: settlementMethodLabel(method),
           subtitle: settlementMethodOutcome(method),
-          icon: settlementMethodIcon(method),
-          badge: method == SettlementMethod.greedy
-              ? 'settlement_live_plan_chip_reshuffle'.tr()
+          leading: Icon(settlementMethodIcon(method)),
+          trailing: method == SettlementMethod.greedy
+              ? const _LivePlanChip()
               : null,
         ),
     ],
@@ -255,19 +189,25 @@ class _LivePlanChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: emphasized
-            ? cs.tertiaryContainer.withValues(alpha: 0.85)
-            : cs.surfaceContainerHighest.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        'settlement_live_plan_chip_reshuffle'.tr(),
-        style: theme.textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: emphasized ? cs.onTertiaryContainer : cs.onSurfaceVariant,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 108),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: emphasized
+              ? cs.tertiaryContainer.withValues(alpha: 0.85)
+              : cs.surfaceContainerHighest.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          'settlement_live_plan_chip_reshuffle'.tr(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: emphasized ? cs.onTertiaryContainer : cs.onSurfaceVariant,
+          ),
         ),
       ),
     );
@@ -295,7 +235,7 @@ class SettlementMethodGuideCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

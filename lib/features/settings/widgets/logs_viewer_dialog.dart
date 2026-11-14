@@ -1,8 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_settings_framework/flutter_settings_framework.dart';
 
-import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/utils/log_level_colors.dart';
 
 /// A full-screen logs viewer dialog with terminal-style layout,
@@ -14,14 +13,14 @@ class LogsViewerDialog extends StatefulWidget {
     required this.onCopy,
     required this.onClear,
     required this.onReportIssue,
-    required this.onClose,
+    this.showTitleInBody = true,
   });
 
   final String content;
   final Future<void> Function() onCopy;
   final Future<void> Function() onClear;
   final Future<void> Function() onReportIssue;
-  final VoidCallback onClose;
+  final bool showTitleInBody;
 
   @override
   State<LogsViewerDialog> createState() => _LogsViewerDialogState();
@@ -52,13 +51,11 @@ class _LogsViewerDialogState extends State<LogsViewerDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final showTitleInBody = !LayoutBreakpoints.isTabletOrWider(context);
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showTitleInBody) ...[
+        if (widget.showTitleInBody) ...[
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 0),
             child: Row(
@@ -140,7 +137,6 @@ class _LogsViewerDialogState extends State<LogsViewerDialog> {
                 icon: const Icon(Icons.bug_report_outlined, size: 18),
                 label: Text('report_issue'.tr()),
               ),
-              FilledButton(onPressed: widget.onClose, child: Text('done'.tr())),
             ],
           ),
         ),

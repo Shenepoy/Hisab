@@ -7,7 +7,8 @@ the device into drafts. Nothing is transmitted by the scanner.
 ## Flow
 
 1. Enable the scanner in Settings.
-2. Choose sender applications and a destination group.
+2. Choose sender applications, bank names for SMS apps, ignore words
+   (OTP, maintenance, marketing), and a destination group.
 3. Review local drafts and correct fields when needed.
 4. Confirm or dismiss a draft.
 5. Confirmed drafts become normal local expenses or income records.
@@ -22,7 +23,9 @@ lib/features/transaction_scanner/services/notification_bridge.dart.
 - draft_transactions stores pending transaction fields and review state.
 - scanner_sender_rules stores sender filters and destinations.
 - scanner_category_rules stores local learned category rules.
-- scanner_notification_log stores local capture outcomes.
+- scanner_notification_log stores local capture outcomes. Every watched
+  notification is kept here so you can catch, block, or dismiss it later.
+  Block and dismiss change the row's outcome; they do not delete it.
 
 These tables are local and remain available for backup and restore.
 

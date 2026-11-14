@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Central breakpoints and helpers for responsive layout (web desktop, tablet).
 /// Use width-based checks only; mobile layout is unchanged below [breakpointTablet].
@@ -50,62 +50,5 @@ class LayoutBreakpoints {
     return MediaQuery.sizeOf(context).width >= breakpointDesktop
         ? contentMaxWidthDesktop
         : contentMaxWidthTablet;
-  }
-
-  /// Returns (leftOffset, contentMaxWidth) so the content band aligns with
-  /// [ConstrainedContent]. Use the same [contentAreaWidth] for the app bar
-  /// (e.g. from LayoutBuilder around the scaffold) so the title sits in the
-  /// same horizontal band as the body. On narrow screens returns (0, contentAreaWidth).
-  ///
-  /// [leftOffset] is a **physical** left inset within the content area (rail
-  /// sibling), chosen so the band is centered in the full viewport. Callers
-  /// must apply it with physical-left layout (e.g. [Positioned.left] or a Row
-  /// forced to [TextDirection.ltr]), not a direction-flipping Row.
-  static (double leftOffset, double contentMaxWidth) contentBandMetrics(
-    BuildContext context,
-    double contentAreaWidth,
-  ) {
-    if (!isTabletOrWider(context)) {
-      return (0.0, contentAreaWidth);
-    }
-    final viewportWidth = MediaQuery.sizeOf(context).width;
-    final maxW = contentMaxWidth(context);
-    final effectiveRailWidth = (viewportWidth - contentAreaWidth) > 5
-        ? (viewportWidth - contentAreaWidth)
-        : 0.0;
-    // Scaffold Row puts the sidenav at start: left in LTR, right in RTL.
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final contentAreaLeftInViewport = isRtl ? 0.0 : effectiveRailWidth;
-    final desiredBandLeftInViewport = (viewportWidth - maxW) / 2;
-    var leftOffset = (desiredBandLeftInViewport - contentAreaLeftInViewport)
-        .clamp(0.0, double.infinity);
-    if (leftOffset > contentAreaWidth) leftOffset = 0.0;
-    final bandWidth = (contentAreaWidth - leftOffset).clamp(0.0, maxW);
-    return (leftOffset, bandWidth);
-  }
-
-  /// Free width on the **end** side of the content band (right in LTR, left in
-  /// RTL). Used for rails such as [ConstrainedContent.aside].
-  static double endGutterWidth(BuildContext context, double contentAreaWidth) {
-    final (leftOffset, bandWidth) = contentBandMetrics(
-      context,
-      contentAreaWidth,
-    );
-    final rightFree = (contentAreaWidth - leftOffset - bandWidth).clamp(
-      0.0,
-      double.infinity,
-    );
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    return isRtl ? leftOffset : rightFree;
-  }
-
-  /// Whether there is enough end-gutter space for a content aside rail.
-  static bool canShowContentAside(
-    BuildContext context,
-    double contentAreaWidth, {
-    double asideMinGutter = 176,
-  }) {
-    if (!isTabletOrWider(context)) return false;
-    return endGutterWidth(context, contentAreaWidth) >= asideMinGutter + 8;
   }
 }

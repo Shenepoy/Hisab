@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/layout/layout_breakpoints.dart';
-import '../../../core/widgets/user_text.dart';
 import '../category_icons.dart';
 
 /// Live preview of a custom tag as it will appear on expenses.
@@ -64,7 +63,7 @@ class TagPreviewChip extends StatelessWidget {
               Icon(iconData, size: 18, color: onSelected),
               const SizedBox(width: 6),
               Flexible(
-                child: UserText(
+                child: SafaehUserText(
                   chipLabel,
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: onSelected,
@@ -227,20 +226,18 @@ class TagStyleFields extends StatelessWidget {
 
 /// Create/edit tag layout with a sticky preview + action footer.
 ///
-/// Title, name field, and style pickers scroll together so landscape + IME
+/// Name field and style pickers scroll together so landscape + IME
 /// (or a tall validation error) cannot RenderFlex-overflow the sheet. Preview
 /// and Cancel/Done stay pinned at the bottom for one-thumb access.
 class TagEditorSheetShell extends StatelessWidget {
   const TagEditorSheetShell({
     super.key,
-    required this.title,
     required this.nameField,
     required this.styleFields,
     required this.preview,
     required this.actions,
   });
 
-  final String title;
   final Widget nameField;
   final Widget styleFields;
   final Widget preview;
@@ -256,7 +253,6 @@ class TagEditorSheetShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final showTitle = !LayoutBreakpoints.isTabletOrWider(context);
 
     return SafeArea(
       bottom: false,
@@ -280,26 +276,13 @@ class TagEditorSheetShell extends StatelessWidget {
                   child: SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(
                       _padding,
-                      showTitle ? 0 : _padding,
+                      _padding,
                       _padding,
                       12,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (showTitle)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: _padding,
-                              bottom: 8,
-                            ),
-                            child: UserText(
-                              title,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
                         nameField,
                         const SizedBox(height: 16),
                         styleFields,

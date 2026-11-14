@@ -1,9 +1,10 @@
 // ignore_for_file: prefer_const_constructors
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:safaeh/safaeh.dart';
 import 'package:hisab/core/widgets/app_fab.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/home/pages/home_page.dart';
@@ -40,6 +41,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byIcon(Icons.add), findsWidgets);
+    final fabScaffold = tester.widget<Scaffold>(
+      find.byWidgetPredicate(
+        (widget) => widget is Scaffold && widget.floatingActionButton != null,
+      ),
+    );
+    expect(
+      fabScaffold.floatingActionButtonAnimator,
+      isA<SafaehLayoutFollowingFabAnimator>(),
+    );
   });
 
   testWidgets('HomePage empty state shows no_groups and add_first_group', (
@@ -64,6 +74,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byIcon(Icons.group_outlined), findsOneWidget);
+  });
+
+  testWidgets('HomePage empty state is not scrollable', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderedGroupsForHomeProvider.overrideWith(
+            (ref) => AsyncValue.data(const []),
+          ),
+        ],
+        child: EasyLocalization(
+          path: 'assets/translations',
+          supportedLocales: const [Locale('en')],
+          fallbackLocale: const Locale('en'),
+          startLocale: const Locale('en'),
+          child: const MaterialApp(home: Scaffold(body: HomePage())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const PageStorageKey<String>('home_list_empty')),
+      findsOneWidget,
+    );
+    expect(find.byType(Scrollable), findsNothing);
   });
 
   testWidgets('HomePage with one group shows group in list (list default)', (

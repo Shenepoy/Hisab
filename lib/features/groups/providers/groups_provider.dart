@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../../../core/repository/repository_providers.dart';
 import '../../../domain/domain.dart';
 import '../../expenses/providers/pending_expense_deletion_provider.dart';
@@ -61,7 +62,7 @@ Stream<Set<String>> locallyArchivedGroupIds(Ref ref) {
 }
 
 /// Kept name `futureGroup` for call-site stability; backed by a live stream
-/// so group detail/settings/balance refresh after database updates.
+/// so group detail/settings/balance refresh after remote sync.
 @riverpod
 Stream<Group?> futureGroup(Ref ref, String groupId) {
   return ref.watch(groupRepositoryProvider).watchById(groupId);

@@ -6,10 +6,13 @@ enum ScannerLogOutcome {
   ignoredOtp,
   ignoredNoAmount,
   ignoredDuplicate,
-  ignoredFilter;
+  ignoredFilter,
+  ignoredError;
 
   static ScannerLogOutcome fromString(String s) {
     switch (s) {
+      case 'ignored_error':
+        return ScannerLogOutcome.ignoredError;
       case 'pending':
         return ScannerLogOutcome.pending;
       case 'added':
@@ -45,6 +48,8 @@ enum ScannerLogOutcome {
         return 'ignored_duplicate';
       case ScannerLogOutcome.ignoredFilter:
         return 'ignored_filter';
+      case ScannerLogOutcome.ignoredError:
+        return 'ignored_error';
     }
   }
 
@@ -53,7 +58,8 @@ enum ScannerLogOutcome {
       this == ScannerLogOutcome.ignoredOtp ||
       this == ScannerLogOutcome.ignoredNoAmount ||
       this == ScannerLogOutcome.ignoredDuplicate ||
-      this == ScannerLogOutcome.ignoredFilter;
+      this == ScannerLogOutcome.ignoredFilter ||
+      this == ScannerLogOutcome.ignoredError;
 
   String get reasonKey {
     switch (this) {
@@ -71,6 +77,8 @@ enum ScannerLogOutcome {
         return 'scanner_log_duplicate';
       case ScannerLogOutcome.ignoredFilter:
         return 'scanner_log_filtered';
+      case ScannerLogOutcome.ignoredError:
+        return 'scanner_log_error';
     }
   }
 }
@@ -87,8 +95,16 @@ class ScannerNotificationLog {
   final String? reason;
   final int? amountCents;
   final String? currencyCode;
+  final int? convertedAmountCents;
+  final String? convertedCurrencyCode;
+  final double? conversionRate;
+  final int? feeAmountCents;
+  final String? feeCurrencyCode;
   final String? merchantName;
   final String? placeName;
+  final double? latitude;
+  final double? longitude;
+  final String? locationAddress;
   final String? draftId;
   final String? createdExpenseId;
   final String? targetGroupId;
@@ -106,8 +122,16 @@ class ScannerNotificationLog {
     this.reason,
     this.amountCents,
     this.currencyCode,
+    this.convertedAmountCents,
+    this.convertedCurrencyCode,
+    this.conversionRate,
+    this.feeAmountCents,
+    this.feeCurrencyCode,
     this.merchantName,
     this.placeName,
+    this.latitude,
+    this.longitude,
+    this.locationAddress,
     this.draftId,
     this.createdExpenseId,
     this.targetGroupId,
@@ -115,7 +139,52 @@ class ScannerNotificationLog {
     required this.updatedAt,
   });
 
+  /// Fills parsed transaction fields on a freshly built log row.
+  ScannerNotificationLog copyWithFields({
+    int? amountCents,
+    String? currencyCode,
+    int? convertedAmountCents,
+    String? convertedCurrencyCode,
+    double? conversionRate,
+    int? feeAmountCents,
+    String? feeCurrencyCode,
+    String? merchantName,
+    String? placeName,
+    String? draftId,
+    String? targetGroupId,
+  }) {
+    return ScannerNotificationLog(
+      id: id,
+      senderPackage: senderPackage,
+      senderTitle: senderTitle,
+      rawText: rawText,
+      postedAt: postedAt,
+      capturedAt: capturedAt,
+      outcome: outcome,
+      reason: reason,
+      amountCents: amountCents ?? this.amountCents,
+      currencyCode: currencyCode ?? this.currencyCode,
+      convertedAmountCents: convertedAmountCents ?? this.convertedAmountCents,
+      convertedCurrencyCode:
+          convertedCurrencyCode ?? this.convertedCurrencyCode,
+      conversionRate: conversionRate ?? this.conversionRate,
+      feeAmountCents: feeAmountCents ?? this.feeAmountCents,
+      feeCurrencyCode: feeCurrencyCode ?? this.feeCurrencyCode,
+      merchantName: merchantName ?? this.merchantName,
+      placeName: placeName ?? this.placeName,
+      latitude: latitude,
+      longitude: longitude,
+      locationAddress: locationAddress,
+      draftId: draftId ?? this.draftId,
+      createdExpenseId: createdExpenseId,
+      targetGroupId: targetGroupId ?? this.targetGroupId,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
+
   ScannerNotificationLog copyWith({
+    String? id,
     ScannerLogOutcome? outcome,
     String? reason,
     String? draftId,
@@ -124,7 +193,7 @@ class ScannerNotificationLog {
     DateTime? updatedAt,
   }) {
     return ScannerNotificationLog(
-      id: id,
+      id: id ?? this.id,
       senderPackage: senderPackage,
       senderTitle: senderTitle,
       rawText: rawText,
@@ -134,8 +203,16 @@ class ScannerNotificationLog {
       reason: reason ?? this.reason,
       amountCents: amountCents,
       currencyCode: currencyCode,
+      convertedAmountCents: convertedAmountCents,
+      convertedCurrencyCode: convertedCurrencyCode,
+      conversionRate: conversionRate,
+      feeAmountCents: feeAmountCents,
+      feeCurrencyCode: feeCurrencyCode,
       merchantName: merchantName,
       placeName: placeName,
+      latitude: latitude,
+      longitude: longitude,
+      locationAddress: locationAddress,
       draftId: draftId ?? this.draftId,
       createdExpenseId: createdExpenseId ?? this.createdExpenseId,
       targetGroupId: targetGroupId ?? this.targetGroupId,

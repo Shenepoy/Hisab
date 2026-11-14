@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum AppFabPlantKind {
   flower,
@@ -38,10 +38,59 @@ class AppFabLeafSpec {
   final double size;
 }
 
-/// Bloom timeline fractions for a ~6s controller (≈0.45s grow, ~5s stay, ≈0.55s leave).
+/// A six-second bloom with a readable 1.5-second breeze at the end.
 abstract final class AppFabBloomTimeline {
   static const double growEnd = 0.075;
-  static const double stayEnd = 0.908;
+  static const double stayEnd = 0.75;
+
+  /// Returns the plant growth amount for the full bloom timeline.
+  ///
+  /// During exit the stalk recedes into the FAB while the detached petals are
+  /// painted in scene space, allowing the wind to carry them independently.
+  static double plantGrowth(double progress) {
+    final t = progress.clamp(0.0, 1.0);
+    final growT = (t / growEnd).clamp(0.0, 1.0);
+    final leaving = t >= stayEnd;
+    final leaveT = leaving
+        ? ((t - stayEnd) / (1.0 - stayEnd)).clamp(0.0, 1.0)
+        : 0.0;
+    if (leaving) {
+      return (1.0 - Curves.easeIn.transform(leaveT)).clamp(0.0, 1.0);
+    }
+    return Curves.easeOutBack.transform(growT);
+  }
+
+  /// Opacity paired with [plantGrowth]. The intact bloom disappears early in
+  /// the exit, handing the silhouette over to the windblown petals.
+  static double plantFade(double progress) {
+    final t = progress.clamp(0.0, 1.0);
+    final growT = (t / growEnd).clamp(0.0, 1.0);
+    final leaving = t >= stayEnd;
+    final leaveT = leaving
+        ? ((t - stayEnd) / (1.0 - stayEnd)).clamp(0.0, 1.0)
+        : 0.0;
+    if (leaving) {
+      return 1.0 - Curves.easeInOut.transform((leaveT / 0.5).clamp(0.0, 1.0));
+    }
+    return Curves.easeOut.transform(growT).clamp(0.0, 1.0);
+  }
+
+  /// Staggered local progress for one detached petal during the exit phase.
+  static double petalFlight(double leaveProgress, double delay) {
+    return ((leaveProgress.clamp(0.0, 1.0) - delay) / (1.0 - delay)).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  /// Keeps a petal readable through most of its flight, then softly dissolves.
+  static double petalFade(double flightProgress) {
+    final t = flightProgress.clamp(0.0, 1.0);
+    if (t >= 1) return 0;
+    final disappear =
+        1.0 - Curves.easeInCubic.transform(((t - 0.68) / 0.32).clamp(0.0, 1.0));
+    return disappear.clamp(0.0, 1.0);
+  }
 }
 
 /// Canvas leaves / plants for [AppFab]. Alphas are painted directly (no
@@ -134,8 +183,6 @@ class AppFabNaturePainter extends CustomPainter {
     AppFabPlantKind kind,
   ) {
     final t = bloomProgress.clamp(0.0, 1.0);
-    final growT = (t / AppFabBloomTimeline.growEnd).clamp(0.0, 1.0);
-    final grow = Curves.easeOutBack.transform(growT);
 
     final inStay =
         t >= AppFabBloomTimeline.growEnd && t < AppFabBloomTimeline.stayEnd;
@@ -146,31 +193,33 @@ class AppFabNaturePainter extends CustomPainter {
               .clamp(0.0, 1.0)
         : 0.0;
 
-    final sceneFade = leaving
-        ? (1.0 - Curves.easeIn.transform(leaveT)).clamp(0.0, 1.0)
-        : Curves.easeOut.transform(growT.clamp(0.0, 1.0));
-    final float = leaving ? Curves.easeIn.transform(leaveT) : 0.0;
+    final grow = AppFabBloomTimeline.plantGrowth(t);
+    final sceneFade = AppFabBloomTimeline.plantFade(t);
 
     // Multi-frequency wind: slow breeze + quicker gusts while staying.
-    final windStrength = (inStay || leaving ? 1.0 : grow) * sceneFade;
+    final windStrength = leaving ? 1.0 : (inStay ? 1.0 : grow) * sceneFade;
+    final poseT = leaving ? AppFabBloomTimeline.stayEnd : t;
     final sway =
-        (math.sin(t * math.pi * 18) * 0.14 +
-            math.sin(t * math.pi * 7.5 + 0.8) * 0.08 +
-            math.sin(t * math.pi * 3.2) * 0.05) *
+        (math.sin(poseT * math.pi * 18) * 0.14 +
+            math.sin(poseT * math.pi * 7.5 + 0.8) * 0.08 +
+            math.sin(poseT * math.pi * 3.2) * 0.05) *
         windStrength;
 
     _paintSoftGlow(canvas, origin, t, sceneFade);
-    _paintWind(canvas, size, origin, t, sceneFade);
+    final windFade = leaving
+        ? (1.0 - Curves.easeInCubic.transform(leaveT)).clamp(0.0, 1.0)
+        : sceneFade;
+    _paintWind(canvas, size, origin, t, windFade);
 
     // Plant on the FAB top edge (slightly under the rim — we're behind the button).
     final rootY = fabTopY + _stemRootInset;
     final plants = bouquet ? _bouquetFor(kind) : _classicPlant(kind);
     for (final plant in plants) {
       final localSway = sway * plant.swayMul;
-      final scale = (0.22 + 0.78 * grow) * plant.scale;
+      final scale = (leaving ? 1.0 : 0.22 + 0.78 * grow) * plant.scale;
       final rootX = origin.dx + plant.dx;
-      // Pivot at the FAB root so sway never detaches the stem base.
-      final root = Offset(rootX, rootY - 52 * float);
+      // Pivot at the FAB root so the reverse exit retracts into the FAB.
+      final root = Offset(rootX, rootY);
 
       canvas.save();
       canvas.translate(root.dx, root.dy);
@@ -184,14 +233,7 @@ class AppFabNaturePainter extends CustomPainter {
         case AppFabPlantKind.sunflower:
           _drawSunflower(canvas, sceneFade, localSway, stemLength: plant.stem);
         case AppFabPlantKind.dandelion:
-          _drawDandelion(
-            canvas,
-            sceneFade,
-            t,
-            leaveT,
-            leaving,
-            stemLength: plant.stem,
-          );
+          _drawDandelion(canvas, sceneFade, t, leaving, stemLength: plant.stem);
         case AppFabPlantKind.tulip:
           _drawTulip(canvas, sceneFade, localSway, stemLength: plant.stem);
         case AppFabPlantKind.daisy:
@@ -205,6 +247,29 @@ class AppFabNaturePainter extends CustomPainter {
       }
       canvas.restore();
     }
+  }
+
+  /// Apply wind to the original drawing before its own petal transforms.
+  /// At release this is the identity transform: no replacement geometry or
+  /// crossfade. Petals keep their color and opacity until late in the flight.
+  double _beginPetal(Canvas canvas, int index, double growFade) {
+    canvas.save();
+    if (bloomProgress < AppFabBloomTimeline.stayEnd) return growFade;
+    final exit =
+        ((bloomProgress - AppFabBloomTimeline.stayEnd) /
+                (1 - AppFabBloomTimeline.stayEnd))
+            .clamp(0.0, 1.0);
+    final flight = AppFabBloomTimeline.petalFlight(exit, (index % 7) * 0.025);
+    final drift = flight * flight * (2 - flight);
+    final phase = index * 1.73;
+    final flutter =
+        (math.sin(flight * math.pi * 1.5 + phase) - math.sin(phase)) * drift;
+    canvas.translate(
+      (42 + index % 4 * 5) * drift,
+      -(24 + index % 3 * 4) * drift + 10 * flight * flight + flutter * 2.5,
+    );
+    canvas.rotate(drift * (0.45 + index % 3 * 0.2));
+    return AppFabBloomTimeline.petalFade(flight);
   }
 
   List<_BloomPlant> _classicPlant(AppFabPlantKind hero) {
@@ -327,6 +392,14 @@ class AppFabNaturePainter extends CustomPainter {
   }
 
   void _drawStem(Canvas canvas, double fade, {double length = 22}) {
+    if (bloomProgress >= AppFabBloomTimeline.stayEnd) {
+      final exit =
+          (bloomProgress - AppFabBloomTimeline.stayEnd) /
+          (1 - AppFabBloomTimeline.stayEnd);
+      // Let the petals separate for ~375ms before the stalk and leaves fade.
+      fade =
+          1 - Curves.easeInOut.transform(((exit - 0.25) / 0.5).clamp(0.0, 1.0));
+    }
     final stem = Paint()
       ..color = const Color(0xFF4CAF50).withValues(alpha: 0.9 * fade)
       ..strokeWidth = 2.2
@@ -371,9 +444,10 @@ class AppFabNaturePainter extends CustomPainter {
     const petalCount = 6;
     final petalPaint = Paint()..style = PaintingStyle.fill;
     for (var i = 0; i < petalCount; i++) {
-      canvas.save();
+      final petalFade = _beginPetal(canvas, i, fade);
       canvas.rotate(i * math.pi * 2 / petalCount + sway * 0.15);
-      petalPaint.color = const Color(0xFFFF80AB).withValues(alpha: 0.9 * fade);
+      petalPaint.color = const Color(0xFFFF80AB)
+          .withValues(alpha: 0.9 * petalFade);
       canvas.drawOval(
         Rect.fromCenter(center: const Offset(0, -9), width: 8, height: 12),
         petalPaint,
@@ -397,9 +471,10 @@ class AppFabNaturePainter extends CustomPainter {
     const petalCount = 10;
     final petalPaint = Paint()..style = PaintingStyle.fill;
     for (var i = 0; i < petalCount; i++) {
-      canvas.save();
+      final petalFade = _beginPetal(canvas, i, fade);
       canvas.rotate(i * math.pi * 2 / petalCount + sway * 0.1);
-      petalPaint.color = const Color(0xFFFFD54F).withValues(alpha: 0.92 * fade);
+      petalPaint.color = const Color(0xFFFFD54F)
+          .withValues(alpha: 0.92 * petalFade);
       canvas.drawOval(
         Rect.fromCenter(center: const Offset(0, -11), width: 7, height: 14),
         petalPaint,
@@ -422,7 +497,6 @@ class AppFabNaturePainter extends CustomPainter {
     Canvas canvas,
     double fade,
     double t,
-    double leaveT,
     bool leaving, {
     double stemLength = 28,
   }) {
@@ -436,28 +510,38 @@ class AppFabNaturePainter extends CustomPainter {
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
     for (var i = 0; i < 12; i++) {
-      final a = i * math.pi * 2 / 12 + t * 2.4;
+      final petalFade = _beginPetal(canvas, i, fade);
+      seed.color = const Color(0xFFE0E0E0).withValues(alpha: 0.75 * petalFade);
+      final poseT = leaving ? AppFabBloomTimeline.stayEnd : t;
+      final a = i * math.pi * 2 / 12 + poseT * 2.4;
       canvas.drawLine(
         Offset.zero,
         Offset(math.cos(a) * 9, math.sin(a) * 9),
         seed,
       );
+      canvas.restore();
     }
-    // Seeds blow away on the wind when leaving (and a few during late stay).
-    if (leaving || t > AppFabBloomTimeline.stayEnd - 0.04) {
-      final drift = leaving ? leaveT : 0.15;
+    // A few seeds loosen during late stay; the full gust takes over on exit.
+    if (t > AppFabBloomTimeline.stayEnd - 0.04) {
+      const drift = 0.15;
+      final windOffset = (leaving ? AppFabBloomTimeline.stayEnd : t) * 8;
       final seedFill = Paint()
         ..color = Colors.white.withValues(alpha: 0.7 * fade * (1 - drift));
       for (var i = 0; i < 6; i++) {
+        final petalFade = _beginPetal(canvas, i + 12, fade);
+        seedFill.color = Colors.white.withValues(
+          alpha: 0.7 * petalFade * (1 - drift),
+        );
         final a = -1.0 + i * 0.28;
         canvas.drawCircle(
           Offset(
-            math.cos(a) * (12 + 36 * drift) + t * 8,
+            math.cos(a) * (12 + 36 * drift) + windOffset,
             -8 - 22 * drift - i * 2.5,
           ),
           1.5,
           seedFill,
         );
+        canvas.restore();
       }
     }
   }
@@ -474,20 +558,25 @@ class AppFabNaturePainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     // Cup of three pointed petals.
     for (final dx in [-5.5, 0.0, 5.5]) {
+      final petalFade = _beginPetal(canvas, ((dx + 5.5) / 5.5).round(), fade);
+      petal.color = const Color(0xFFE53935).withValues(alpha: 0.92 * petalFade);
       final path = Path()
         ..moveTo(dx * 0.2, 2)
         ..quadraticBezierTo(dx - 1, -4, dx * 0.35, -13 + sway.abs() * 2)
         ..quadraticBezierTo(dx + 4, -6, dx * 0.15, 2)
         ..close();
       canvas.drawPath(path, petal);
+      canvas.restore();
     }
+    final innerFade = _beginPetal(canvas, 3, fade);
     final inner = Paint()
-      ..color = const Color(0xFFFFCDD2).withValues(alpha: 0.55 * fade)
+      ..color = const Color(0xFFFFCDD2).withValues(alpha: 0.55 * innerFade)
       ..style = PaintingStyle.fill;
     canvas.drawOval(
       Rect.fromCenter(center: const Offset(0, -4), width: 6, height: 8),
       inner,
     );
+    canvas.restore();
   }
 
   void _drawDaisy(
@@ -500,9 +589,9 @@ class AppFabNaturePainter extends CustomPainter {
     const petalCount = 12;
     final petalPaint = Paint()..style = PaintingStyle.fill;
     for (var i = 0; i < petalCount; i++) {
-      canvas.save();
+      final petalFade = _beginPetal(canvas, i, fade);
       canvas.rotate(i * math.pi * 2 / petalCount + sway * 0.08);
-      petalPaint.color = Colors.white.withValues(alpha: 0.93 * fade);
+      petalPaint.color = Colors.white.withValues(alpha: 0.93 * petalFade);
       canvas.drawOval(
         Rect.fromCenter(center: const Offset(0, -8), width: 4.5, height: 11),
         petalPaint,
@@ -535,16 +624,18 @@ class AppFabNaturePainter extends CustomPainter {
       final spread = 3.2 - row * 0.28;
       for (final side in [-1.0, 0.0, 1.0]) {
         if (row > 4 && side == 0) continue;
+        final petalFade = _beginPetal(canvas, row * 3 + side.toInt() + 1, fade);
         floret.color = Color.lerp(
           const Color(0xFF7E57C2),
           const Color(0xFFB39DDB),
           row / 7,
-        )!.withValues(alpha: (0.88 - row * 0.04) * fade);
+        )!.withValues(alpha: (0.88 - row * 0.04) * petalFade);
         canvas.drawCircle(
           Offset(side * spread + sway * 1.5, y),
           2.1 - row * 0.12,
           floret,
         );
+        canvas.restore();
       }
     }
   }
@@ -565,9 +656,13 @@ class AppFabNaturePainter extends CustomPainter {
     ];
     for (final layer in layers) {
       for (var i = 0; i < layer.n; i++) {
-        canvas.save();
+        final petalFade = _beginPetal(
+          canvas,
+          i + layers.indexOf(layer) * 5,
+          fade,
+        );
         canvas.rotate(i * math.pi * 2 / layer.n + sway * 0.1 + layer.r * 0.02);
-        petal.color = layer.c.withValues(alpha: 0.9 * fade);
+        petal.color = layer.c.withValues(alpha: 0.9 * petalFade);
         canvas.drawOval(
           Rect.fromCenter(
             center: Offset(0, -layer.r * 0.35),
@@ -607,7 +702,9 @@ class AppFabNaturePainter extends CustomPainter {
       (dx: -3.0, dy: 9.0, s: 0.62),
     ];
     for (final b in bells) {
-      canvas.save();
+      final petalFade = _beginPetal(canvas, bells.indexOf(b), fade);
+      bell.color = const Color(0xFF5C6BC0).withValues(alpha: 0.9 * petalFade);
+      rim.color = const Color(0xFF9FA8DA).withValues(alpha: 0.85 * petalFade);
       canvas.translate(b.dx + sway * 2, b.dy);
       canvas.scale(b.s);
       canvas.rotate(0.35 + sway * 0.2);

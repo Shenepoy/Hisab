@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hisab/domain/domain.dart';
@@ -63,21 +63,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([testExpense])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(testExpense)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([testExpense])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(testExpense)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -124,21 +119,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([multiExpense])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(multiExpense)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(multiParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([multiExpense])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(multiExpense)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(multiParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -174,21 +164,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([income])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(income)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([income])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(income)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -233,21 +218,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([transfer])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(transfer)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([transfer])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(transfer)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -272,19 +252,15 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([testExpense])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(testExpense)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testParticipants)),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([testExpense])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(testExpense)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testParticipants)),
           futureGroupProvider(groupId).overrideWithValue(const AsyncLoading()),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -317,21 +293,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([testExpense])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(testExpense)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(personalGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([testExpense])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(testExpense)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(personalGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -353,6 +324,43 @@ void main() {
     expect(_hasText(tester, const ['Split', 'split']), isFalse);
     expect(find.text('Receipt notes'), findsOneWidget);
   });
+
+  testWidgets(
+    'falls back to watchById when the group list misses a listed expense',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            expensesByGroupProvider(groupId)
+                .overrideWithValue(const AsyncValue.data(<Expense>[])),
+            futureExpenseProvider(expenseId)
+                .overrideWithValue(AsyncValue.data(testExpense)),
+            participantsByGroupProvider(groupId)
+                .overrideWithValue(AsyncValue.data(testParticipants)),
+            futureGroupProvider(groupId)
+                .overrideWithValue(AsyncValue.data(testGroup)),
+            tagsByGroupProvider(groupId)
+                .overrideWithValue(const AsyncValue.data([])),
+            use24HourFormatProvider.overrideWithValue(false),
+          ],
+          child: EasyLocalization(
+            path: 'assets/translations',
+            supportedLocales: const [Locale('en')],
+            fallbackLocale: const Locale('en'),
+            startLocale: const Locale('en'),
+            child: const MaterialApp(
+              home: Scaffold(
+                body: ExpenseDetailBody(groupId: groupId, expenseId: expenseId),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Test expense'), findsOneWidget);
+      expect(find.text('Receipt notes'), findsOneWidget);
+    },
+  );
 
   testWidgets('household expense detail follows the saved directory tree', (
     tester,
@@ -400,21 +408,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data([householdExpense])),
-          futureExpenseProvider(
-            expenseId,
-          ).overrideWithValue(AsyncValue.data(householdExpense)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(householdParticipants)),
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(testGroup)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data([])),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data([householdExpense])),
+          futureExpenseProvider(expenseId)
+              .overrideWithValue(AsyncValue.data(householdExpense)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(householdParticipants)),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(testGroup)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data([])),
           use24HourFormatProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -447,14 +450,18 @@ void main() {
       greaterThan(tester.getTopLeft(parentEntries.last).dx),
     );
     expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            (widget.data?.contains('Includes 2 people') == true ||
-                widget.data?.contains('household_split_explanation') == true),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
+      _hasText(tester, const [
+        '60% · 3 people',
+        '60% · household_people_count',
+      ]),
+      isTrue,
+    );
+    expect(
+      _hasText(tester, const [
+        '20% · 2 people',
+        '20% · household_people_count',
+      ]),
+      isTrue,
     );
   });
 }

@@ -1,11 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../domain/domain.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/expense_display_title.dart';
 import '../../../core/utils/user_text.dart';
-import '../../../core/widgets/amount_text.dart';
-import '../../../core/widgets/user_text.dart';
 import '../category_icons.dart';
 
 class ExpenseListTile extends StatelessWidget {
@@ -33,8 +33,7 @@ class ExpenseListTile extends StatelessWidget {
   /// Show a trailing chevron when the tile is navigable.
   final bool showDisclosure;
 
-  /// When set, shows this amount instead of the expense total (e.g. a
-  /// participant's share).
+  /// When set, shows this amount instead of the expense total (e.g. profile my-share).
   final int? amountCentsOverride;
 
   /// Optional second line; when null and [showPaidBy], shows paid_by.
@@ -124,7 +123,7 @@ class ExpenseListTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              UserText(
+              SafaehUserText(
                 expenseDisplayTitle(
                   expense,
                   fromName: payerName,
@@ -141,7 +140,7 @@ class ExpenseListTile extends StatelessWidget {
                 detail!,
               ] else if (detailLine != null || showPaidBy) ...[
                 const SizedBox(height: 3),
-                UserText(
+                SafaehUserText(
                   detailLine ??
                       'paid_by'.tr(namedArgs: {'name': isolateBidi(payerName)}),
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -158,7 +157,7 @@ class ExpenseListTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
-            AmountText(
+            SafaehLtrText(
               CurrencyFormatter.formatCents(cents, currencyCode),
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -189,52 +188,33 @@ class ExpenseListTile extends StatelessWidget {
       ],
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Material(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-              ),
-            ),
-            child: trailing == null
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    child: content,
-                  )
-                : IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(
-                              12,
-                              12,
-                              0,
-                              12,
-                            ),
-                            child: content,
-                          ),
-                        ),
-                        trailing!,
-                      ],
+    return SafaehBorderedListChrome(
+      onTap: onTap,
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: trailing == null
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: content,
+            )
+          : IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        12,
+                        12,
+                        0,
+                        12,
+                      ),
+                      child: content,
                     ),
                   ),
-          ),
-        ),
-      ),
+                  trailing!,
+                ],
+              ),
+            ),
     );
   }
 }

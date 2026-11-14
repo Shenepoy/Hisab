@@ -1,11 +1,11 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/theme/accent_style.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/theme/theme_config.dart';
 import '../../../core/theme/theme_providers.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../utils/group_icon_utils.dart';
 
@@ -32,7 +32,7 @@ class GroupCard extends ConsumerWidget {
   final int badgeCount;
 
   /// When set by a parent that already watches experiment style, avoids N card
-  /// rebuilds during home-list scrolling.
+  /// subscriptions during home/profile list scroll.
   final int? experimentStyleIndex;
 
   const GroupCard({
@@ -73,7 +73,7 @@ class GroupCard extends ConsumerWidget {
     );
 
     final colorScheme = theme.colorScheme;
-    final subtle = context.subtleAccents;
+    final subtle = context.safaehSubtleAccents;
     final borderColor = isSelected
         ? colorScheme.primary
         : isPinned
@@ -91,38 +91,22 @@ class GroupCard extends ConsumerWidget {
       button: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-          child: Material(
-            color: fillColor,
-            borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onTap?.call();
-              },
-              onLongPress: onLongPress != null
-                  ? () {
-                      HapticFeedback.mediumImpact();
-                      onLongPress!();
-                    }
-                  : null,
-              borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
-                  border: Border.all(
-                    color: borderColor,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: _buildListContent(
-                  theme: theme,
-                  leadingWidget: leadingWidget,
-                ),
-              ),
-            ),
-          ),
+        child: SafaehBorderedListChrome(
+          color: fillColor,
+          borderColor: borderColor,
+          borderWidth: isSelected ? 2 : 1,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap?.call();
+          },
+          onLongPress: onLongPress != null
+              ? () {
+                  HapticFeedback.mediumImpact();
+                  onLongPress!();
+                }
+              : null,
+          child: _buildListContent(theme: theme, leadingWidget: leadingWidget),
         ),
       ),
     );
@@ -158,7 +142,7 @@ class GroupCard extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserText(
+                SafaehUserText(
                   group.name,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
@@ -253,18 +237,12 @@ class GroupCard extends ConsumerWidget {
     required String groupName,
   }) {
     final fgOnGroup = ThemeConfig.foregroundOnBackground(groupColor);
-    final defaultAvatar = CircleAvatar(
+    final defaultAvatar = SafaehGlyphAvatar(
       radius: 22,
+      icon: iconData,
+      letter: groupName,
       backgroundColor: groupColor,
-      child: iconData != null
-          ? Icon(iconData, color: fgOnGroup, size: 22)
-          : Text(
-              groupName.isNotEmpty ? groupName[0].toUpperCase() : '?',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: fgOnGroup,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+      foregroundColor: fgOnGroup,
     );
 
     switch (styleIndex) {

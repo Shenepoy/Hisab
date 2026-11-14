@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../navigation/shell_drawer_scope.dart';
 
@@ -28,16 +28,16 @@ class ShellMenuButton extends StatelessWidget {
 
 /// Shell leading: menu when temporary drawer mode, otherwise [fallback].
 ///
-/// On phone / pinned desktop returns [fallback].
+/// On phone / pinned desktop returns [fallback] (typically [SyncStatusChip]).
 class ShellAppBarLeading extends StatelessWidget {
   const ShellAppBarLeading({super.key, required this.fallback});
 
   final Widget fallback;
 
-  /// Width to pass as [ContentAlignedAppBar.leadingWidth].
+  /// Width to pass as [SafaehContentAlignedAppBar.leadingWidth].
   static double widthFor(BuildContext context) => kToolbarHeight;
 
-  /// Whether the shell menu should sit in actions (temporary drawer mode).
+  /// Whether the sync chip should sit in actions (temporary drawer mode).
   static bool syncInActions(BuildContext context) {
     final scope = ShellDrawerScope.maybeOf(context);
     return scope != null && scope.showMenuButton;

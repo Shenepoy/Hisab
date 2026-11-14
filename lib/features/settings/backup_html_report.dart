@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../core/utils/currency_helpers.dart';
 import '../../domain/domain.dart';
 import '../expenses/category_icons.dart';
 
@@ -102,6 +103,10 @@ String _esc(String s) {
 }
 
 String _money(int cents, String currency) {
-  final v = (cents / 100).toStringAsFixed(2);
+  final digits = CurrencyHelpers.decimalDigitsFor(currency);
+  final major = cents / CurrencyHelpers.minorUnitFactor(currency);
+  final v = digits <= 0
+      ? major.round().toString()
+      : major.toStringAsFixed(digits);
   return _esc('$v $currency');
 }

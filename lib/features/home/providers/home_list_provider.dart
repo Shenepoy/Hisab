@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
 import '../../../domain/domain.dart';
 import '../../groups/providers/groups_provider.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 
 /// Ordered list of groups for the home page.
@@ -64,17 +64,31 @@ List<Group> orderedGroupsForHome(
 }
 
 /// When non-empty, the home page is in selection mode; ids are the selected group/list ids.
-final selectedGroupIdsProvider = StateProvider<Set<String>>(
-  (ref) => <String>{},
-);
+class SelectedGroupIds extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => <String>{};
+
+  void set(Set<String> value) => state = value;
+}
+
+final selectedGroupIdsProvider =
+    NotifierProvider<SelectedGroupIds, Set<String>>(SelectedGroupIds.new);
 
 /// Optimistic custom order after a drag-reorder.
 ///
 /// Kept until the home page clears it after settings persist succeeds.
 /// Clearing after one frame raced async `.set()` and snapped the list back.
-final homeListPendingOrderIdsProvider = StateProvider<List<String>?>(
-  (ref) => null,
-);
+class HomeListPendingOrderIds extends Notifier<List<String>?> {
+  @override
+  List<String>? build() => null;
+
+  void set(List<String>? value) => state = value;
+}
+
+final homeListPendingOrderIdsProvider =
+    NotifierProvider<HomeListPendingOrderIds, List<String>?>(
+      HomeListPendingOrderIds.new,
+    );
 
 /// Provider that yields the ordered list for the home page. Combines [groupsProvider] with home list settings.
 /// When [homeListPendingOrderIdsProvider] is set (optimistic reorder), uses that order until cleared.

@@ -9,8 +9,8 @@ source of truth and every local mutation is written immediately.
   settlements.
 - lib/core/database/ — local database startup and schema.
 - lib/core/repository/ — repository interfaces and local implementations.
-- lib/features/groups/ — group creation, people, categories, analytics, and
-  settings.
+- lib/features/groups/ — group creation, people, categories, analytics, map,
+  and settings.
 - lib/features/expenses/ — expense forms, splits, receipts, and galleries.
 - lib/features/settings/ — local settings and backup import/export.
 - lib/features/transaction_scanner/ — optional local Android notification
@@ -27,6 +27,12 @@ The schema in lib/core/database/powersync_schema.dart contains current tables
 and legacy tables needed to open older installations. Upgrades must not delete
 old tables automatically. Backup import/export is the supported way to move
 records between devices.
+
+Expense location is stored as `latitude`, `longitude`, `location_address`,
+and `location_source` on `expenses`. Maps use OpenStreetMap tiles via
+`flutter_map` (`HisabTileLayer`) and must keep a visible OSM attribution.
+`HisabMapConfig` defaults to the public OSM tile URL; a hosted production
+build may replace that template at startup.
 
 The web build uses web/sqlite3.wasm and web/powersync_db.worker.js. The worker
 is a local database asset; the app does not connect it to a remote endpoint.

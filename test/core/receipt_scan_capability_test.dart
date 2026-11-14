@@ -7,25 +7,44 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  test('Android offers local OCR in available modes', () {
+  test('Android offers nano in available modes', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     expect(
       ReceiptScanCapability.availableModes(),
-      contains(ReceiptScanMode.local),
+      contains(ReceiptScanMode.nano),
     );
+    expect(ReceiptScanCapability.supportsNano, isTrue);
     expect(ReceiptScanCapability.supportsOcr, isTrue);
   });
 
-  test('iOS offers local OCR', () {
+  test('iOS does not offer nano; nano coerces to local', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     expect(
       ReceiptScanCapability.availableModes(),
-      contains(ReceiptScanMode.local),
+      isNot(contains(ReceiptScanMode.nano)),
     );
+    expect(ReceiptScanCapability.supportsNano, isFalse);
+    expect(
+      ReceiptScanCapability.effectiveMode(ReceiptScanMode.nano),
+      ReceiptScanMode.local,
+    );
+    expect(ReceiptScanCapability.scanUiEnabled(ReceiptScanMode.nano), isTrue);
   });
 
   test('off disables scan UI on native', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     expect(ReceiptScanCapability.scanUiEnabled(ReceiptScanMode.off), isFalse);
   });
+
+  test(
+    'iOS still enables scan UI when stored mode is nano (coerced to local)',
+    () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      expect(ReceiptScanCapability.scanUiEnabled(ReceiptScanMode.nano), isTrue);
+      expect(
+        ReceiptScanCapability.effectiveMode(ReceiptScanMode.nano),
+        isNot(ReceiptScanMode.nano),
+      );
+    },
+  );
 }

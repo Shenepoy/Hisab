@@ -1,7 +1,8 @@
 import 'package:powersync/powersync.dart';
 
 /// Local SQLite schema managed by PowerSync (used as a local DB engine).
-/// Includes legacy queue tables so existing databases can be upgraded safely.
+/// Mirrors the Supabase Postgres tables for caching, plus a pending_writes
+/// queue for offline operations.
 const schema = Schema([
   Table('groups', [
     Column.text('name'),
@@ -23,6 +24,7 @@ const schema = Schema([
     Column.text('archived_at'),
     Column.integer('is_personal'),
     Column.integer('budget_amount_cents'),
+    Column.text('default_expense_currency_code'),
     Column.text('created_at'),
     Column.text('updated_at'),
   ]),
@@ -60,10 +62,42 @@ const schema = Schema([
     Column.text('household_split_snapshot_json'),
     Column.text('type'),
     Column.text('to_participant_id'),
+    Column.text('payment_destination_id'),
+    Column.text('payment_destination_snapshot_json'),
     Column.text('tag'),
     Column.text('line_items_json'),
     Column.text('image_path'),
     Column.text('image_paths'),
+    Column.text('created_at'),
+    Column.text('updated_at'),
+    Column.real('latitude'),
+    Column.real('longitude'),
+    Column.text('location_address'),
+    Column.text('location_source'),
+  ]),
+  Table('payment_destinations', [
+    Column.text('owner_user_id'),
+    Column.text('destination_type'),
+    Column.text('label'),
+    Column.integer('is_active'),
+    Column.integer('is_default'),
+    Column.text('account_holder_name'),
+    Column.text('bank_name'),
+    Column.text('iban'),
+    Column.text('account_number'),
+    Column.text('routing_code'),
+    Column.text('branch_code'),
+    Column.text('wallet_provider'),
+    Column.text('wallet_handle'),
+    Column.text('wallet_phone'),
+    Column.text('payment_url'),
+    Column.text('instructions'),
+    Column.text('created_at'),
+    Column.text('updated_at'),
+  ]),
+  Table('payment_destination_group_shares', [
+    Column.text('destination_id'),
+    Column.text('group_id'),
     Column.text('created_at'),
     Column.text('updated_at'),
   ]),
@@ -115,7 +149,7 @@ const schema = Schema([
   ]),
 
   // ── Local-only (not synced) ──────────────────────────────────────────
-  // Legacy per-user "hide from my list" flag; retained for upgrades.
+  // Per-user "hide from my list" for non-owners; never written by sync.
   Table('local_archived_groups', [
     Column.text('group_id'),
     Column.text('archived_at'),
@@ -123,9 +157,18 @@ const schema = Schema([
 
   // ── Transaction scanner (local-only) ────────────────────────────────
   Table('draft_transactions', [
+    // `personal_group_id` is the legacy destination column. New rows write
+    // `target_group_id`; a one-shot local migration copies old values over.
     Column.text('personal_group_id'),
+    Column.text('target_group_id'),
     Column.integer('amount_cents'),
     Column.text('currency_code'),
+    Column.integer('converted_amount_cents'),
+    Column.text('converted_currency_code'),
+    Column.real('conversion_rate'),
+    Column.integer('fee_amount_cents'),
+    Column.text('fee_currency_code'),
+    Column.text('intent'),
     Column.text('card_last_four'),
     Column.text('merchant_name'),
     Column.text('merchant_category'),
@@ -135,6 +178,7 @@ const schema = Schema([
     Column.text('captured_at'),
     Column.real('latitude'),
     Column.real('longitude'),
+    Column.text('location_address'),
     Column.text('raw_notification_text'),
     Column.text('sender_package'),
     Column.text('sender_title'),
@@ -150,6 +194,9 @@ const schema = Schema([
     Column.text('sender_label'),
     Column.text('sender_number'),
     Column.text('target_group_id'),
+    Column.text('default_intent'),
+    Column.text('filter_mode'),
+    Column.text('notes'),
     Column.integer('enabled'),
     Column.integer('match_count'),
     Column.text('created_at'),
@@ -171,8 +218,16 @@ const schema = Schema([
     Column.text('reason'),
     Column.integer('amount_cents'),
     Column.text('currency_code'),
+    Column.integer('converted_amount_cents'),
+    Column.text('converted_currency_code'),
+    Column.real('conversion_rate'),
+    Column.integer('fee_amount_cents'),
+    Column.text('fee_currency_code'),
     Column.text('merchant_name'),
     Column.text('place_name'),
+    Column.real('latitude'),
+    Column.real('longitude'),
+    Column.text('location_address'),
     Column.text('draft_id'),
     Column.text('created_expense_id'),
     Column.text('target_group_id'),
@@ -188,15 +243,27 @@ const schema = Schema([
     Column.text('merchant_regex'),
     Column.text('date_regex'),
     Column.text('date_format'),
+    Column.text('sample_text'),
+    Column.text('intent'),
     Column.integer('is_built_in'),
     Column.integer('enabled'),
     Column.integer('success_count'),
     Column.text('created_at'),
   ]),
+  // Filter rules (block and allow words). Table name kept for compatibility.
+  Table('scanner_block_rules', [
+    Column.text('sender_package'),
+    Column.text('word'),
+    Column.text('kind'),
+    Column.integer('is_regex'),
+    Column.integer('enabled'),
+    Column.integer('match_count'),
+    Column.text('created_at'),
+  ]),
 
   // ── Offline queue ────────────────────────────────────────────────────
-  // Legacy pending-write records; retained for upgrades.
-  // Retained for compatibility with databases created by older releases.
+  // Stores writes made while in Online mode but temporarily offline.
+  // Processed by DataSyncService when connectivity returns.
   Table('pending_writes', [
     Column.text('table_name'),
     Column.text('operation'), // insert, update, delete

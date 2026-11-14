@@ -3,12 +3,48 @@ import 'package:hisab/core/settings/providers/settings_framework_providers.dart'
 
 void main() {
   group('receiptScanModeFromLegacy', () {
-    test('OCR on → local', () {
-      expect(receiptScanModeFromLegacy(ocrEnabled: true), 'local');
+    test('AI + gemini → cloud', () {
+      expect(
+        receiptScanModeFromLegacy(
+          ocrEnabled: false,
+          aiEnabled: true,
+          provider: 'gemini',
+        ),
+        'cloud',
+      );
+    });
+
+    test('OCR on AI off → local', () {
+      expect(
+        receiptScanModeFromLegacy(
+          ocrEnabled: true,
+          aiEnabled: false,
+          provider: 'none',
+        ),
+        'local',
+      );
     });
 
     test('both off → off', () {
-      expect(receiptScanModeFromLegacy(ocrEnabled: false), 'off');
+      expect(
+        receiptScanModeFromLegacy(
+          ocrEnabled: false,
+          aiEnabled: false,
+          provider: 'none',
+        ),
+        'off',
+      );
+    });
+
+    test('AI on provider none + OCR → local', () {
+      expect(
+        receiptScanModeFromLegacy(
+          ocrEnabled: true,
+          aiEnabled: true,
+          provider: 'none',
+        ),
+        'local',
+      );
     });
   });
 }

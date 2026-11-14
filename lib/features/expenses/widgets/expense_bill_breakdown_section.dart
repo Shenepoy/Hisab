@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
+
+import '../../../core/utils/currency_helpers.dart';
 import '../../../domain/domain.dart';
 import '../constants/expense_form_constants.dart';
 
@@ -12,6 +14,7 @@ class ExpenseBillBreakdownSection extends StatelessWidget {
   final void Function(int index) onRemoveItem;
   final void Function(int index, String description, int amountCents)
   onItemChanged;
+  final String currencyCode;
 
   const ExpenseBillBreakdownSection({
     super.key,
@@ -20,6 +23,7 @@ class ExpenseBillBreakdownSection extends StatelessWidget {
     required this.onAddItem,
     required this.onRemoveItem,
     required this.onItemChanged,
+    required this.currencyCode,
   });
 
   @override
@@ -89,8 +93,11 @@ class ExpenseBillBreakdownSection extends StatelessWidget {
                           ),
                           onChanged: (v) {
                             final cents =
-                                ((double.tryParse(amountCtrl.text) ?? 0) * 100)
-                                    .round();
+                                CurrencyHelpers.parseMajorToMinor(
+                                  amountCtrl.text,
+                                  currencyCode,
+                                ) ??
+                                0;
                             onItemChanged(i, v.trim(), cents);
                           },
                         ),
@@ -114,8 +121,12 @@ class ExpenseBillBreakdownSection extends StatelessWidget {
                           ),
                           inputFormatters: [decimalOnlyFormatter],
                           onChanged: (v) {
-                            final cents = ((double.tryParse(v) ?? 0) * 100)
-                                .round();
+                            final cents =
+                                CurrencyHelpers.parseMajorToMinor(
+                                  v,
+                                  currencyCode,
+                                ) ??
+                                0;
                             onItemChanged(i, descCtrl.text.trim(), cents);
                           },
                         ),

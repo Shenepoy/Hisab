@@ -3,52 +3,47 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Delete your Hisab account and data</title>
-  <meta name="description" content="How to delete local Hisab data and backups; this app has no account to close.">
+  <title>Delete your account and data — Hisab</title>
+  <meta name="description" content="Hisab — how to delete your data and request account deletion.">
   <link rel="canonical" href="https://hisab.shenepoy.com/delete-account/">
-  <link rel="alternate" hreflang="en" href="/delete-account/">
-  <link rel="alternate" hreflang="ar" href="/ar/delete-account/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hisab">
+  <meta property="og:url" content="https://hisab.shenepoy.com/delete-account/">
+  <meta property="og:title" content="Delete your account and data — Hisab">
+  <meta property="og:description" content="Hisab — how to delete your data and request account deletion.">
+  <meta property="og:image" content="https://hisab.shenepoy.com/images/og-en.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Delete your account and data — Hisab">
+  <meta name="twitter:description" content="Hisab — how to delete your data and request account deletion.">
+  <meta name="twitter:image" content="https://hisab.shenepoy.com/images/og-en.png">
   <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
   <link rel="stylesheet" href="/seo.css">
 </head>
 <body>
-  <header class="site-header"><div class="inner">
-    <a class="brand" href="/"><img src="/icons/Icon-192.png" width="40" height="40" alt=""><span>Hisab</span></a>
-    <nav class="site-nav" aria-label="Primary">
-      <a href="/">Home</a><a href="/features/">Features</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="/delete-account/" aria-current="page">Delete data</a>
-      <a href="/ar/delete-account/" lang="ar">العربية</a>
-    </nav>
-  </div></header>
   <article class="legal">
     <h1>Delete your Hisab account and data</h1>
-    <p class="updated">Last updated: September 2026</p>
-    <h2>There is no Hisab account in this app</h2>
-    <p>The local Hisab application does not create accounts or store personal
-    records on a service. There is no account to close and no server profile
-    associated with this app.</p>
-    <h2>Delete data from the app</h2>
-    <p>Open Settings → Data &amp; Backup and delete the local records you no
-    longer want to keep. Exported JSON, CSV, or ZIP backups are separate files;
-    delete those from the folder or storage where you saved them.</p>
-    <h2>Delete all local app data</h2>
-    <p>To remove everything left by Hisab, use the operating system's Clear
-    Storage / Delete App Data action on Android, delete the app on iOS, or
-    clear the site's storage in your browser on web. This also removes local
-    receipts and scanner drafts that were not exported.</p>
-    <h2>Deletion requests</h2>
-    <p>Because this app has no account or server records, no additional account
-    deletion request is required. If you believe a release of Hisab created an
-    account or retained data outside the local app, contact the maintainer
-    through the project's <a href="https://github.com/Zyzto/Hisab/issues">public issue tracker</a>
-    with the app version and platform. Do not include receipts, passwords, or
-    other sensitive information.</p>
-    <p><a href="/privacy/">Privacy Policy</a> · <a href="/">Home</a></p>
+    <p>You can remove your data in three ways:</p>
+
+    <h2>1. Delete local data (this device only)</h2>
+    <p>In the app: Settings → Advanced → Delete local data.</p>
+    <p>This removes all app data from this device and returns you to onboarding. You are not signed out. Server data is not removed.</p>
+
+    <h2>2. Delete your data from the server</h2>
+    <p>When signed in: Settings → Advanced → Delete cloud data.</p>
+    <p>This removes your group memberships, device tokens, invite records, notification history, payment destinations, and destination shares from our servers and signs you out. Historical transfer amounts, participants, and dates remain where a group remains, but payment destination IDs and safe snapshots are cleared. You can optionally also delete local data on the device. Your auth account (login) is not deleted.</p>
+
+    <h2>3. Request full account deletion</h2>
+    <p>To delete your account and all data stored on our servers:</p>
+    <ul>
+      <li>Open an issue on our GitHub repository with the subject “Account deletion request” and the email address (or identifier) you used to sign in, or</li>
+      <li>Contact the developer through the app’s About section.</li>
+    </ul>
+    <p>Once we process your request, we delete your account and associated data from the active service, including live payment destinations and their group shares. We also clear payment destination IDs and safe snapshots from historical transfers associated with your account while preserving settlement amounts, participants, and dates where required for group history. Disaster-recovery backups may retain residual copies for the provider's configured retention period; those copies are restricted to recovery operations and expire according to that schedule.</p>
+
+    <p class="muted-note"><a href="/privacy/">Privacy Policy</a> · <a href="/">Home</a></p>
   </article>
-  <footer class="site-footer"><div class="inner">
-    <span>Hisab — حساب</span>
-    <nav class="site-nav" aria-label="Footer"><a href="/">Home</a><a href="/privacy/">Privacy</a></nav>
-  </div></footer>
 </body>
 </html>

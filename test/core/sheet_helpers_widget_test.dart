@@ -1,11 +1,14 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:hisab/core/layout/layout_breakpoints.dart';
 import 'package:hisab/core/layout/responsive_sheet.dart';
+import 'package:hisab/core/navigation/shell_nav_layout.dart';
 import 'package:hisab/core/widgets/sheet_helpers.dart';
 import 'package:hisab/core/widgets/sheet_option_tile.dart';
+import 'package:safaeh/safaeh.dart';
 
 import '../widget_test_helpers.dart';
 
@@ -214,6 +217,94 @@ void main() {
     expect(chosen, 'b');
   });
 
+  testWidgets('showOptionPickerSheet uses the Safaeh outer phone title', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) => showOptionPickerSheet<String>(
+          ctx,
+          title: 'Pick one',
+          options: const [SheetPickerOption(value: 'a', label: 'Option A')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final panelTop = tester
+        .getRect(find.byKey(const ValueKey('safaeh_panel')))
+        .top;
+    final titleTop = tester.getRect(find.text('Pick one')).top;
+    expect(titleTop - panelTop, lessThan(32));
+  });
+
+  testWidgets('custom title actions stay on the Safaeh title row', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) => showResponsiveSheet<void>(
+          context: ctx,
+          title: 'Favorite Currencies',
+          titleBuilder: (context, style) => Row(
+            children: [
+              Expanded(child: Text('Favorite Currencies', style: style)),
+              IconButton(
+                key: const ValueKey('title_row_action'),
+                onPressed: () {},
+                icon: const Icon(Icons.add),
+              ),
+            ],
+          ),
+          child: const SizedBox(height: 120),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final title = tester.getRect(find.text('Favorite Currencies'));
+    final action = tester.getRect(
+      find.byKey(const ValueKey('title_row_action')),
+    );
+    expect((title.center.dy - action.center.dy).abs(), lessThan(12));
+  });
+
+  testWidgets('wide sheet stays viewport-centered when reservedWidth is set', (
+    tester,
+  ) async {
+    setTabletViewport(tester);
+    addTearDown(() => ShellNavLayout.reservedWidth.value = 0);
+    ShellNavLayout.reservedWidth.value = LayoutBreakpoints.shellNavWidth;
+
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) => showResponsiveSheet<void>(
+          context: ctx,
+          title: 'Centered modal',
+          centerInFullViewport: false,
+          child: const SizedBox(
+            key: ValueKey('centered_modal_body'),
+            height: 80,
+            width: 200,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final modal = tester.getRect(find.byKey(const ValueKey('safaeh_panel')));
+    final viewportCenterX = tester.view.physicalSize.width / 2;
+    expect(modal.center.dx, closeTo(viewportCenterX, 1));
+  });
+
   testWidgets('showOptionPickerSheet supports subtitle, disabled, and header', (
     tester,
   ) async {
@@ -264,6 +355,189 @@ void main() {
     await tester.tap(find.text('Add copies'));
     await tester.pumpAndSettle();
     expect(chosen, 'add');
+  });
+
+  testWidgets('option picker can keep the sheet open for persistent changes', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    String? changed;
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) => showOptionPickerSheet<String>(
+          ctx,
+          title: 'Display',
+          selected: 'a',
+          onSelected: (value) => changed = value,
+          options: const [
+            SheetPickerOption(value: 'a', label: 'Option A'),
+            SheetPickerOption(value: 'b', label: 'Option B'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Option B'));
+    await tester.pump();
+    expect(changed, 'b');
+    expect(find.byType(SheetOptionTile), findsNWidgets(2));
+    expect(
+      tester
+          .widget<SheetOptionTile>(
+            find.widgetWithText(SheetOptionTile, 'Option B'),
+          )
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('showActionSheet uses shared rows and returns action value', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    String? chosen;
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) async {
+          chosen = await showActionSheet<String>(
+            ctx,
+            title: 'Actions',
+            actions: const [
+              SheetAction(
+                value: 'edit',
+                label: 'Edit',
+                leading: Icon(Icons.edit_outlined),
+              ),
+              SheetAction(
+                value: 'delete',
+                label: 'Delete',
+                leading: Icon(Icons.delete_outline),
+                destructive: true,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SheetOptionTile), findsNWidgets(2));
+    expect(
+      tester
+          .widget<SheetOptionTile>(
+            find.widgetWithText(SheetOptionTile, 'Delete'),
+          )
+          .destructive,
+      isTrue,
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(chosen, 'edit');
+  });
+
+  testWidgets('multi option picker stages changes until Done', (tester) async {
+    setPhoneViewport(tester);
+    List<String>? chosen;
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) async {
+          chosen = await showMultiOptionPickerSheet<String>(
+            ctx,
+            title: 'Share with groups',
+            selected: const ['a'],
+            options: const [
+              SheetPickerOption(value: 'a', label: 'Group A'),
+              SheetPickerOption(value: 'b', label: 'Group B'),
+            ],
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Group B'));
+    await tester.pump();
+    expect(chosen, isNull);
+    await tester.tap(find.byKey(const ValueKey('safaeh_multi_done')));
+    await tester.pumpAndSettle();
+    expect(chosen, unorderedEquals(['a', 'b']));
+  });
+
+  testWidgets('showInfoSheet uses the shared panel and action footer', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    bool? accepted;
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) async {
+          accepted = await showInfoSheet(
+            ctx,
+            title: 'Permission needed',
+            content: 'Open system settings to continue.',
+            primaryLabel: 'Open settings',
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SafaehContentPanel), findsOneWidget);
+    expect(find.text('Open system settings to continue.'), findsOneWidget);
+    await tester.tap(find.text('Open settings'));
+    await tester.pumpAndSettle();
+    expect(accepted, isTrue);
+  });
+
+  testWidgets('timed confirmation renders structured details in one panel', (
+    tester,
+  ) async {
+    setPhoneViewport(tester);
+    await tester.pumpWidget(
+      buildApp(
+        onOpen: (ctx) => showTimedConfirmSheet(
+          ctx,
+          title: 'Delete data',
+          content: 'This cannot be undone.',
+          confirmLabel: 'Delete',
+          seconds: 1,
+          isDestructive: true,
+          details: const CheckboxListTile(
+            value: true,
+            onChanged: null,
+            title: Text('Also delete local data'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SafaehContentPanel), findsOneWidget);
+    expect(find.text('Also delete local data'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('safaeh_confirm')))
+          .onPressed,
+      isNull,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('safaeh_confirm')))
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('text input sheet lifts above keyboard viewInsets', (
@@ -398,11 +672,14 @@ void main() {
 
     final afterBottom = tester.getBottomLeft(panel).dy;
     final afterHeight = tester.getSize(panel).height;
-    // With IME up, bottom SafeArea turns off so the sheet sits on the
-    // keyboard (no home-indicator gap). Lift = keyboard − prior safe inset.
-    expect(afterBottom, closeTo(beforeBottom - 300 + 34, 1));
-    // Short sheet height must stay stable (no nested safe-area jump).
-    expect(afterHeight, closeTo(beforeHeight, 1));
+    // With IME up, the host applies the inset outside the panel and the
+    // phone safe-area padding is disabled. The panel therefore sits flush on
+    // the keyboard with no home-indicator gap.
+    expect(afterBottom, closeTo(beforeBottom - 300, 1));
+    // The home-indicator padding is intentionally removed while the IME is
+    // visible, so the panel loses only that 34 px inset rather than retaining
+    // a dead gap above the keyboard.
+    expect(afterHeight, closeTo(beforeHeight - 34, 1));
   });
 
   testWidgets('IME inset tracked frame-by-frame without modal lag', (
@@ -435,7 +712,7 @@ void main() {
     tester,
   ) async {
     setPhoneViewport(tester);
-    // Mirrors form sheets: no caller maxHeight (uses size*0.92).
+    // Mirrors sign-in / edit-profile: no caller maxHeight (uses size*0.92).
     await tester.pumpWidget(
       buildApp(
         onOpen: (ctx) => showResponsiveSheet<void>(

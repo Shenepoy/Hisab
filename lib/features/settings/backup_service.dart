@@ -77,6 +77,7 @@ class BackupService {
     required this.expenseRepo,
     required this.tagRepo,
     this.householdReassignmentRepo,
+    required this.effectiveLocalOnly,
   });
 
   final PowerSyncDatabase db;
@@ -85,20 +86,49 @@ class BackupService {
   final IExpenseRepository expenseRepo;
   final ITagRepository tagRepo;
   final IHouseholdBalanceReassignmentRepository? householdReassignmentRepo;
+  final bool effectiveLocalOnly;
 
-  /// Repositories backed directly by the local SQLite database.
+  /// Repos that never hot-loop PostgREST (queue when not local-only).
   static BackupService forImport({
     required PowerSyncDatabase db,
+    required bool effectiveLocalOnly,
   }) {
+    // Local-only: SQLite only. Online: treat offline so writes enqueue silently.
+    final reposLocalOnly = effectiveLocalOnly;
     return BackupService(
       db: db,
-      groupRepo: PowerSyncGroupRepository(db),
-      participantRepo: PowerSyncParticipantRepository(db),
-      expenseRepo: PowerSyncExpenseRepository(db),
-      tagRepo: PowerSyncTagRepository(db),
-      householdReassignmentRepo: PowerSyncHouseholdBalanceReassignmentRepository(
+      groupRepo: PowerSyncGroupRepository(
         db,
+        cloud: null,
+        isOnline: false,
+        isLocalOnly: reposLocalOnly,
       ),
+      participantRepo: PowerSyncParticipantRepository(
+        db,
+        cloud: null,
+        isOnline: false,
+        isLocalOnly: reposLocalOnly,
+      ),
+      expenseRepo: PowerSyncExpenseRepository(
+        db,
+        cloud: null,
+        isOnline: false,
+        isLocalOnly: reposLocalOnly,
+      ),
+      tagRepo: PowerSyncTagRepository(
+        db,
+        cloud: null,
+        isOnline: false,
+        isLocalOnly: reposLocalOnly,
+      ),
+      householdReassignmentRepo:
+          PowerSyncHouseholdBalanceReassignmentRepository(
+            db,
+            cloud: null,
+            isOnline: false,
+            isLocalOnly: reposLocalOnly,
+          ),
+      effectiveLocalOnly: effectiveLocalOnly,
     );
   }
 
@@ -200,6 +230,11 @@ class BackupService {
         updatedAt: e.updatedAt,
         transactionType: e.transactionType,
         toParticipantId: e.toParticipantId,
+        // A generic backup never contains live destination rows. Keep the
+        // safe historical snapshot, but do not send a stale destination ID
+        // when this expense is restored into another account/group.
+        paymentDestinationId: null,
+        paymentDestinationSnapshot: e.paymentDestinationSnapshot,
         tag: e.tag,
         lineItems: e.lineItems,
         imagePath: newPaths.isNotEmpty ? newPaths.first : null,
@@ -322,9 +357,17 @@ class BackupService {
     required bool restoreArchivedAt,
   }) async {
     if (mode == BackupImportMode.replaceLocal) {
+      if (!effectiveLocalOnly) {
+        throw StateError('Replace import requires local-only mode');
+      }
       onProgress?.call('import_wipe', 0.05);
       await wipeLocalDataTables(db);
     }
+
+    final pendingBefore = await db.getAll('SELECT id FROM pending_writes');
+    final pendingBeforeIds = pendingBefore
+        .map((r) => r['id'] as String)
+        .toSet();
 
     final failed = <String>[];
     var succeeded = 0;
@@ -359,7 +402,32 @@ class BackupService {
       );
     }
 
-    return run();
+    try {
+      if (effectiveLocalOnly) {
+        return await run();
+      }
+      return await runWithSilentPendingWrites(run);
+    } catch (e) {
+      await _cleanupImportPendingWrites(pendingBeforeIds);
+      rethrow;
+    } finally {
+      if (failed.isNotEmpty || succeeded == 0 && data.groups.isNotEmpty) {
+        // On hard failure mid-way with enqueue, drop new silent rows.
+        if (!effectiveLocalOnly && failed.isNotEmpty) {
+          await _cleanupImportPendingWrites(pendingBeforeIds);
+        }
+      }
+    }
+  }
+
+  Future<void> _cleanupImportPendingWrites(Set<String> keepIds) async {
+    final rows = await db.getAll('SELECT id FROM pending_writes');
+    for (final row in rows) {
+      final id = row['id'] as String;
+      if (!keepIds.contains(id)) {
+        await db.execute('DELETE FROM pending_writes WHERE id = ?', [id]);
+      }
+    }
   }
 
   Future<void> _importOneGroup(
@@ -528,6 +596,10 @@ class BackupService {
         updatedAt: e.updatedAt,
         transactionType: e.transactionType,
         toParticipantId: toId,
+        // Live destinations are cloud-account data and are intentionally not
+        // part of generic backups. Preserve only the safe snapshot.
+        paymentDestinationId: null,
+        paymentDestinationSnapshot: e.paymentDestinationSnapshot,
         tag: remappedTag,
         lineItems: e.lineItems,
         imagePath: storedPaths.isNotEmpty ? storedPaths.first : null,
@@ -583,6 +655,7 @@ class BackupService {
           archivedAt: restoreArchivedAt ? g.archivedAt : null,
           isPersonal: g.isPersonal,
           budgetAmountCents: g.budgetAmountCents,
+          defaultExpenseCurrencyCode: g.defaultExpenseCurrencyCode,
         ),
       );
     }
@@ -615,6 +688,8 @@ class BackupService {
     'updatedAt': e.updatedAt.toIso8601String(),
     'transactionType': e.transactionType.name,
     'toParticipantId': e.toParticipantId,
+    'paymentDestinationId': e.paymentDestinationId,
+    'paymentDestinationSnapshot': e.paymentDestinationSnapshot?.toJson(),
     'tag': e.tag,
     'lineItems': e.lineItems?.map((l) => l.toJson()).toList(),
     'imagePath': e.imagePath,

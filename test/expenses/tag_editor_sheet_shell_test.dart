@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -73,7 +73,6 @@ void main() {
           child: StatefulBuilder(
             builder: (context, setSheetState) {
               return TagEditorSheetShell(
-                title: 'Create New Tag',
                 nameField: TextField(
                   controller: nameController,
                   decoration: InputDecoration(
@@ -122,6 +121,7 @@ void main() {
 
     expect(find.text('Done'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('Create New Tag'), findsOneWidget);
     expect(find.text('Coffee'), findsWidgets);
 
     // Preview + actions share one footer row; Done hugs the trailing edge.
@@ -164,7 +164,6 @@ void main() {
           height: 400,
           width: 400,
           child: TagEditorSheetShell(
-            title: 'إنشاء وسم',
             nameField: const SizedBox(height: 48),
             styleFields: const SizedBox(height: 80),
             preview: const TagPreviewChip(

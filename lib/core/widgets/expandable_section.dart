@@ -1,8 +1,5 @@
-import 'package:flutter/material.dart';
-
-import '../theme/accent_style.dart';
-import 'group_section_header.dart';
-import 'user_text.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:safaeh/safaeh.dart';
 
 /// A tappable section header that expands/collapses to show [child].
 /// Used to indicate "there's something here" for optional or secondary content.
@@ -53,7 +50,7 @@ class _ExpandableSectionState extends State<ExpandableSection> {
 
     return Container(
       width: double.infinity,
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -70,7 +67,7 @@ class _ExpandableSectionState extends State<ExpandableSection> {
                   vertical: 12,
                   horizontal: 14,
                 ),
-                child: GroupSectionHeader(
+                child: SafaehSectionHeader(
                   label: widget.title,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -78,7 +75,7 @@ class _ExpandableSectionState extends State<ExpandableSection> {
                       if (summary != null && summary.isNotEmpty) ...[
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 160),
-                          child: UserText(
+                          child: SafaehUserText(
                             summary,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onSurfaceVariant,

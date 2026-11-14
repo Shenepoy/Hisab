@@ -1,16 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/constants/confirmation_durations.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/navigation/decorative_route.dart';
 import '../../../core/navigation/nav_back.dart';
+import '../../../core/navigation/nav_back_scope.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -31,12 +32,16 @@ class ExpenseDetailShell extends ConsumerStatefulWidget {
   final String groupId;
   final String expenseId;
   final Widget child;
+  final bool readOnlyPreview;
+  final String? previewToken;
 
   const ExpenseDetailShell({
     super.key,
     required this.groupId,
     required this.expenseId,
     required this.child,
+    this.readOnlyPreview = false,
+    this.previewToken,
   });
 
   @override
@@ -62,15 +67,6 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
   void initState() {
     super.initState();
     _viewingExpenseId = widget.expenseId;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final parent = RoutePaths.groupExpenses(widget.groupId);
-      seedParentHistoryForBrowserBack(
-        context: context,
-        parentPath: parent,
-        currentPath: _pathForExpense(_activeExpenseId),
-      );
-    });
   }
 
   @override
@@ -83,6 +79,12 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
   String get _activeExpenseId => _viewingExpenseId ?? widget.expenseId;
 
   String _pathForExpense(String expenseId) {
+    if (widget.readOnlyPreview && widget.previewToken != null) {
+      return RoutePaths.invitePreviewExpenseDetail(
+        widget.previewToken!,
+        expenseId,
+      );
+    }
     return RoutePaths.groupExpenseDetail(widget.groupId, expenseId);
   }
 
@@ -266,11 +268,10 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
       _goToAdjacent(next: true, index: index, length: pages.length);
     }
 
-    final parentPath = RoutePaths.groupExpenses(widget.groupId);
-    final appBarLeading = IconButton(
-      icon: const Icon(Icons.arrow_back),
-      onPressed: () => popOrGo(context, parentPath),
-    );
+    final parentPath = widget.readOnlyPreview && widget.previewToken != null
+        ? RoutePaths.invitePreviewExpenses(widget.previewToken!)
+        : RoutePaths.groupExpenses(widget.groupId);
+    final appBarLeading = NavBackButton(parentPath: parentPath);
     final appBarActions = <Widget>[
       IconButton(
         icon: const Icon(Icons.chevron_left),
@@ -280,7 +281,8 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
         icon: const Icon(Icons.chevron_right),
         onPressed: nextId != null && !_blockInteraction ? goNext : null,
       ),
-      PopupMenuButton<String>(
+      if (!widget.readOnlyPreview)
+        PopupMenuButton<String>(
           useRootNavigator: true,
           icon: const Icon(Icons.more_vert),
           enabled: expense != null,
@@ -290,16 +292,6 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
                     await context.push(
                       RoutePaths.groupExpenseEdit(widget.groupId, activeId),
                     );
-                    if (context.mounted) {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (context.mounted) {
-                          ref.invalidate(futureExpenseProvider(activeId));
-                          ref.invalidate(
-                            expensesByGroupProvider(widget.groupId),
-                          );
-                        }
-                      });
-                    }
                   } else if (value == 'delete') {
                     unawaited(_confirmDelete(context, ref, expense));
                   }
@@ -361,21 +353,20 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
       body = const Center(child: CircularProgressIndicator());
     }
 
-    final canPop = routerCanPop(context);
-    return PopScope(
-      canPop: canPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) popOrGo(context, parentPath);
-      },
+    return NavBackScope(
+      parentPath: parentPath,
+      currentPath: _pathForExpense(_activeExpenseId),
       child: LayoutBuilder(
         builder: (context, layoutConstraints) => Scaffold(
-          appBar: ContentAlignedAppBar(
+          appBar: SafaehContentAlignedAppBar.forContentArea(
+            context,
             contentAreaWidth: layoutConstraints.maxWidth,
             leading: appBarLeading,
             title: const SizedBox.shrink(),
             actions: appBarActions,
           ),
-          body: ConstrainedContent(
+          body: SafaehContentBand(
+            railAware: true,
             child: IgnorePointer(ignoring: _blockInteraction, child: body),
           ),
         ),
@@ -427,7 +418,9 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
         icon: Icons.delete_outline,
       );
 
-      final parent = RoutePaths.groupExpenses(widget.groupId);
+      final parent = widget.readOnlyPreview && widget.previewToken != null
+          ? RoutePaths.invitePreviewExpenses(widget.previewToken!)
+          : RoutePaths.groupExpenses(widget.groupId);
       popOrGo(context, parent);
     }
   }

@@ -2,6 +2,11 @@
 
 The public Hisab build has no service configuration. It does not require
 accounts, keys, secrets, runtime endpoints, or `dart-define` values.
+Expense maps use OpenStreetMap tiles (no Mapbox token). OSM attribution
+must remain visible on every map. Foss and test builds send a contactable
+`Hisab/{version} (+https://hisab.shenepoy.com)` User-Agent and cache tiles
+on disk for seven days. Production cloud may proxy tiles through the
+private backend; that path is not part of the public checkout.
 
 That is a product boundary, not an omitted setup step: the app must not make
 app-initiated network requests.

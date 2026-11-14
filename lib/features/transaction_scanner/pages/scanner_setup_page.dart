@@ -1,33 +1,51 @@
-import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
+import 'dart:async';
 
-import '../../../core/layout/constrained_content.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_logging_service/flutter_logging_service.dart';
+import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
+import 'package:safaeh/safaeh.dart';
+
+import '../../../core/services/permission_service.dart';
+import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/wizard_step_enter.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:hisab/core/settings/settings_definitions.dart';
-import '../../groups/pages/group_create_page.dart';
+
 import '../../settings/widgets/apply_setting.dart';
-import '../../groups/providers/groups_provider.dart';
+import '../../../core/navigation/nav_back.dart';
+import '../../../core/navigation/nav_back_scope.dart';
+import '../../../core/navigation/route_paths.dart';
 import '../domain/field_span.dart';
 import '../domain/installed_app.dart';
 import '../domain/sender_rule.dart';
+import '../domain/transaction_intent.dart';
 import '../providers/scanner_providers.dart';
 import '../services/notification_bridge.dart';
 import '../services/pattern_from_spans.dart';
+import '../services/sender_word_filters.dart';
 import '../services/transaction_parser.dart';
+import '../utils/default_scanner_filters.dart';
+import '../utils/sample_notifications.dart';
 import '../utils/suggested_apps.dart';
-import '../widgets/notification_annotator.dart';
-import '../widgets/scanner_group_picker.dart';
+import 'setup/steps/ai_step.dart';
+import 'setup/steps/apps_step.dart';
+import 'setup/steps/destination_step.dart';
+import 'setup/steps/done_step.dart';
+import 'setup/steps/explain_step.dart';
+import 'setup/steps/filters_step.dart';
+import 'setup/steps/permission_step.dart';
+import 'setup/steps/teach_step.dart';
 
 const _uuid = Uuid();
 
-const _sampleEn =
-    'Purchase of 42.50 SAR at Starbucks in Riyadh on 25/08/2026. Card *1234';
-const _sampleAr = 'تم خصم 150.00 ر.س لدى كريم في الرياض';
-
-/// Full setup wizard: privacy → permission → apps → teach → destination → rules.
+/// Full setup wizard: privacy → permission → apps → teach → destination → AI.
+///
+/// This page owns the wizard state; each step is a stateless widget under
+/// `setup/steps/`.
 class ScannerSetupPage extends ConsumerStatefulWidget {
   const ScannerSetupPage({super.key});
 
@@ -35,27 +53,56 @@ class ScannerSetupPage extends ConsumerStatefulWidget {
   ConsumerState<ScannerSetupPage> createState() => _ScannerSetupPageState();
 }
 
-class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
+class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage>
+    with WidgetsBindingObserver {
   int _step = 0;
   bool _listenerEnabled = false;
+  bool _locationEnabled = true;
+  bool _locationGranted = false;
+  bool _checkingLocation = false;
   bool _checking = false;
+  String? _permissionError;
+  bool _finishing = false;
+  String? _finishError;
   final Set<String> _selectedPackages = {};
   final Map<String, String> _labels = {};
   List<InstalledApp> _installed = const [];
   String _appQuery = '';
-  String _sampleBody = _sampleEn;
+  String _sampleBody = scannerSampleNotificationEn;
   List<FieldSpan> _spans = const [];
+  ScannerTransactionIntent _intent = ScannerTransactionIntent.expense;
   String? _groupId;
   bool _categorize = true;
+  String _aiMode = 'off';
+  final Set<String> _bankNames = {};
+  final Set<String> _blockWords = {...defaultScannerBlockWords};
 
-  static const _stepCount = 7;
+  static const _stepCount = 8;
 
   @override
   void initState() {
     super.initState();
-    _checkListener();
-    _loadInstalled();
+    WidgetsBinding.instance.addObserver(this);
+    if (scannerAvailable) {
+      _checkListener();
+      _checkLocationPermission();
+      _loadInstalled();
+    }
     _prefill();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _step == 1) {
+      unawaited(_checkListener());
+      unawaited(_checkLocationPermission());
+    }
   }
 
   void _prefill() {
@@ -63,11 +110,66 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
     if (settings != null) {
       _categorize =
           settings.controller.get(scannerCategorizeEnabledSettingDef) == true;
+      _aiMode =
+          settings.controller.get(scannerAiModeSettingDef) as String? ?? 'off';
+      _locationEnabled =
+          settings.controller.get(scannerLocationEnabledSettingDef) != false;
       final gid =
           settings.controller.get(scannerDefaultGroupIdSettingDef) as String?;
       if (gid != null && gid.isNotEmpty) _groupId = gid;
     }
-    _spans = TransactionParser.parse(_sampleBody).fieldSpans;
+    _useSample(_sampleBody);
+  }
+
+  void _useSample(String body) {
+    _sampleBody = body;
+    _spans = TransactionParser.parse(body).fieldSpans;
+    _intent = TransactionParser.inferIntent(body);
+  }
+
+  Future<void> _checkLocationPermission() async {
+    if (!scannerAvailable || !mounted || _checkingLocation) return;
+    setState(() => _checkingLocation = true);
+    try {
+      final granted =
+          await PermissionService.isTransactionScannerLocationGranted();
+      if (!mounted) return;
+      setState(() => _locationGranted = granted);
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Scanner location permission check failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) setState(() => _locationGranted = false);
+    } finally {
+      if (mounted) setState(() => _checkingLocation = false);
+    }
+  }
+
+  Future<void> _requestLocationPermission() async {
+    if (!mounted || !scannerAvailable || _checkingLocation) return;
+    setState(() => _checkingLocation = true);
+    try {
+      final granted =
+          await PermissionService.requestTransactionScannerLocationPermission(
+            context,
+          );
+      if (!mounted) return;
+      setState(() {
+        _locationGranted = granted;
+        _locationEnabled = granted;
+      });
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Scanner location permission request failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) setState(() => _locationGranted = false);
+    } finally {
+      if (mounted) setState(() => _checkingLocation = false);
+    }
   }
 
   Future<void> _loadInstalled() async {
@@ -84,65 +186,164 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
         }
       });
     }
+    final filters = await ref.read(scannerRepositoryProvider).getFilterRules();
+    if (!mounted) return;
+    final words = wordFiltersFromRules(filters);
+    setState(() {
+      if (words.bankNames.isNotEmpty) {
+        _bankNames
+          ..clear()
+          ..addAll(words.bankNames);
+      }
+      if (words.blockWords.isNotEmpty) {
+        _blockWords
+          ..clear()
+          ..addAll(words.blockWords);
+      }
+    });
   }
 
   Future<void> _checkListener() async {
-    setState(() => _checking = true);
-    _listenerEnabled = await NotificationBridge.isListenerEnabled();
-    if (mounted) setState(() => _checking = false);
+    if (!scannerAvailable || !mounted || _checking) return;
+    setState(() {
+      _checking = true;
+      _permissionError = null;
+    });
+    try {
+      final enabled = await NotificationBridge.isListenerEnabled();
+      if (!mounted) return;
+      setState(() {
+        _listenerEnabled = enabled;
+        _checking = false;
+      });
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Scanner permission check failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _permissionError = 'scanner_permission_check_failed'.tr();
+      });
+    }
+  }
+
+  Future<void> _requestListenerPermission() async {
+    if (!mounted || !scannerAvailable) return;
+    final openSettings = await showInfoSheet(
+      context,
+      title: 'scanner_permission_dialog_title'.tr(),
+      content: 'scanner_permission_dialog_body'.tr(),
+      primaryLabel: 'scanner_open_settings'.tr(),
+      centerInFullViewport: false,
+    );
+    if (openSettings != true || !mounted) return;
+
+    try {
+      await NotificationBridge.openListenerSettings();
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Opening scanner permission settings failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      setState(() => _permissionError = 'scanner_permission_open_failed'.tr());
+    }
   }
 
   Future<void> _finish() async {
-    final settings = ref.read(hisabSettingsProvidersProvider);
-    final repo = ref.read(scannerRepositoryProvider);
-    final now = DateTime.now();
-
-    final existing = await repo.getSenderRules();
-    final byPkg = {for (final r in existing) r.packageName: r};
-    for (final pkg in _selectedPackages) {
-      final prev = byPkg[pkg];
-      final label =
-          _labels[pkg] ??
-          prev?.senderLabel ??
-          _installed.where((a) => a.packageName == pkg).firstOrNull?.label ??
-          suggestedScannerApps
-              .where((a) => a.packageName == pkg)
-              .firstOrNull
-              ?.label;
-      await repo.upsertSenderRule(
-        SenderRule(
-          id: prev?.id ?? _uuid.v4(),
-          packageName: pkg,
-          senderLabel: label,
-          targetGroupId: prev?.targetGroupId,
-          matchCount: prev?.matchCount ?? 0,
-          createdAt: prev?.createdAt ?? now,
-        ),
-      );
+    if (_finishing || !scannerAvailable) return;
+    if (mounted) {
+      setState(() {
+        _finishing = true;
+        _finishError = null;
+      });
     }
-    for (final prev in existing) {
-      if (!_selectedPackages.contains(prev.packageName)) {
-        await repo.deleteSenderRule(prev.id);
+
+    try {
+      final settings = ref.read(hisabSettingsProvidersProvider);
+      if (settings == null) {
+        throw StateError('Hisab settings are unavailable');
       }
-    }
+      final repo = ref.read(scannerRepositoryProvider);
+      final now = DateTime.now();
 
-    final taught = patternFromSpans(
-      id: 'taught_user',
-      name: 'scanner_pattern_taught',
-      senderMatch: _selectedPackages.length == 1
-          ? _selectedPackages.first
-          : '*',
-      body: _sampleBody,
-      spans: _spans,
-      createdAt: now,
-    );
-    if (taught != null) {
-      await repo.upsertPattern(taught);
-    }
+      final existing = await repo.getSenderRules();
+      final byPkg = {for (final r in existing) r.packageName: r};
+      for (final pkg in _selectedPackages) {
+        final prev = byPkg[pkg];
+        final label =
+            _labels[pkg] ??
+            prev?.senderLabel ??
+            _installed.where((a) => a.packageName == pkg).firstOrNull?.label ??
+            suggestedScannerApps
+                .where((a) => a.packageName == pkg)
+                .firstOrNull
+                ?.label;
+        await repo.upsertSenderRule(
+          SenderRule(
+            id: prev?.id ?? _uuid.v4(),
+            packageName: pkg,
+            senderLabel: label,
+            targetGroupId: prev?.targetGroupId,
+            defaultIntent: prev?.defaultIntent,
+            filterMode: prev?.filterMode ?? SenderFilterMode.all,
+            notes: prev?.notes,
+            matchCount: prev?.matchCount ?? 0,
+            createdAt: prev?.createdAt ?? now,
+          ),
+        );
+      }
+      for (final prev in existing) {
+        if (!_selectedPackages.contains(prev.packageName)) {
+          await repo.deleteSenderRule(prev.id);
+        }
+      }
 
-    await NotificationBridge.setEnabled(true);
-    if (settings != null) {
+      for (final pkg in _selectedPackages) {
+        await replacePlainWordFilters(
+          repo: repo,
+          packageName: pkg,
+          allowWords: isMessagingScannerPackage(pkg) ? _bankNames : null,
+          blockWords: _blockWords,
+          now: now,
+        );
+      }
+
+      final taught = patternFromSpans(
+        id: 'taught_user',
+        name: 'scanner_pattern_taught',
+        senderMatch: _selectedPackages.length == 1
+            ? _selectedPackages.first
+            : '*',
+        body: _sampleBody,
+        spans: _spans,
+        intent: _intent,
+        createdAt: now,
+      );
+      if (taught != null) {
+        await repo.upsertPattern(taught.copyWith(sampleText: _sampleBody));
+      }
+
       await applySetting(ref, settings, scannerEnabledSettingDef, true);
+      var locationGranted = _locationGranted;
+      if (_locationEnabled && !locationGranted) {
+        if (!mounted) return;
+        locationGranted =
+            await PermissionService.requestTransactionScannerLocationPermission(
+              context,
+            );
+      }
+      if (!mounted) return;
+      await applySetting(
+        ref,
+        settings,
+        scannerLocationEnabledSettingDef,
+        _locationEnabled && locationGranted,
+      );
       await applySetting(ref, settings, scannerSetupCompletedSettingDef, true);
       await applySetting(
         ref,
@@ -150,6 +351,7 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
         scannerCategorizeEnabledSettingDef,
         _categorize,
       );
+      await applySetting(ref, settings, scannerAiModeSettingDef, _aiMode);
       if (_groupId != null) {
         await applySetting(
           ref,
@@ -158,54 +360,104 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
           _groupId!,
         );
       }
+      await NotificationBridge.setEnabled(true);
+      await NotificationBridge.setLocationEnabled(
+        _locationEnabled && locationGranted,
+      );
+      await ref.read(scannerControllerProvider).syncSendersToNative();
+      if (mounted) popOrGo(context, RoutePaths.scanner);
+    } catch (error, stackTrace) {
+      Log.warning(
+        'Scanner setup completion failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        setState(() => _finishError = 'scanner_setup_finish_failed'.tr());
+      }
+    } finally {
+      if (mounted) setState(() => _finishing = false);
     }
-    await ref.read(scannerControllerProvider).syncSendersToNative();
-    ref.invalidate(senderRulesProvider);
-    ref.invalidate(scannerPatternsProvider);
-    if (mounted) Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final colorScheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(title: Text('scanner_setup_title'.tr())),
-      body: ConstrainedContent(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: List.generate(_stepCount, (i) {
-                  final active = i <= _step;
-                  return Expanded(
-                    child: Container(
-                      height: 4,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(
-                        color: active
-                            ? colorScheme.primary
-                            : colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 24),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: WizardStepEnter(
-                    key: ValueKey(_step),
-                    child: _buildStep(context),
-                  ),
+    if (!scannerAvailable) {
+      return NavBackScope(
+        parentPath: RoutePaths.scanner,
+        currentPath: RoutePaths.scannerSetup,
+        child: SafaehContentAlignedPage(
+          builder: (context, contentAreaWidth) => Scaffold(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
+              contentAreaWidth: contentAreaWidth,
+              leading: const NavBackButton(parentPath: RoutePaths.scanner),
+              title: Text('scanner_setup_title'.tr()),
+            ),
+            body: SafaehContentBand(
+              railAware: true,
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: UnsupportedScannerStep(
+                  onClose: () => popOrGo(context, RoutePaths.scanner),
                 ),
               ),
-            ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return NavBackScope(
+      parentPath: RoutePaths.scanner,
+      currentPath: RoutePaths.scannerSetup,
+      child: SafaehContentAlignedPage(
+        builder: (context, contentAreaWidth) => Scaffold(
+          appBar: SafaehContentAlignedAppBar.forContentArea(
+            context,
+            contentAreaWidth: contentAreaWidth,
+            leading: const NavBackButton(parentPath: RoutePaths.scanner),
+            title: Text('scanner_setup_title'.tr()),
+          ),
+          body: SafaehContentBand(
+            railAware: true,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: List.generate(_stepCount, (i) {
+                      final active = i <= _step;
+                      return Expanded(
+                        child: Container(
+                          height: 4,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? colorScheme.primary
+                                : colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 24),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      child: WizardStepEnter(
+                        key: ValueKey(_step),
+                        child: _buildStep(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -215,22 +467,27 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
   Widget _buildStep(BuildContext context) {
     switch (_step) {
       case 0:
-        return _ExplainStep(onNext: () => setState(() => _step = 1));
+        return ExplainStep(onNext: () => setState(() => _step = 1));
       case 1:
-        return _PermissionStep(
+        return PermissionStep(
           listenerEnabled: _listenerEnabled,
+          locationEnabled: _locationEnabled,
+          locationGranted: _locationGranted,
+          checkingLocation: _checkingLocation,
           checking: _checking,
-          onRequestPermission: () async {
-            await NotificationBridge.openListenerSettings();
-          },
+          permissionError: _permissionError,
+          onRequestPermission: () => unawaited(_requestListenerPermission()),
           onCheckAgain: _checkListener,
+          onRequestLocation: () => unawaited(_requestLocationPermission()),
+          onLocationChanged: (value) =>
+              setState(() => _locationEnabled = value),
           onNext: () async {
             await _checkListener();
             if (_listenerEnabled && mounted) setState(() => _step = 2);
           },
         );
       case 2:
-        return _AppsStep(
+        return AppsStep(
           installed: _installed,
           selected: _selectedPackages,
           query: _appQuery,
@@ -256,602 +513,62 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
               : () => setState(() => _step = 3),
         );
       case 3:
-        return _TeachStep(
-          body: _sampleBody,
-          spans: _spans,
-          onUseEn: () {
-            setState(() {
-              _sampleBody = _sampleEn;
-              _spans = TransactionParser.parse(_sampleEn).fieldSpans;
-            });
-          },
-          onUseAr: () {
-            setState(() {
-              _sampleBody = _sampleAr;
-              _spans = TransactionParser.parse(_sampleAr).fieldSpans;
-            });
-          },
-          onSpans: (s) => setState(() => _spans = s),
-          onSkip: () => setState(() => _step = 4),
+        return FiltersStep(
+          showBankNames: _selectedPackages.any(isMessagingScannerPackage),
+          bankNames: _bankNames,
+          blockWords: _blockWords,
+          onBankNames: (names) => setState(() {
+            _bankNames
+              ..clear()
+              ..addAll(names);
+          }),
+          onBlockWords: (words) => setState(() {
+            _blockWords
+              ..clear()
+              ..addAll(words);
+          }),
           onNext: () => setState(() => _step = 4),
         );
       case 4:
-        return _DestinationStep(
-          selectedId: _groupId,
-          onSelected: (id) => setState(() => _groupId = id),
-          onCreatePersonal: () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const GroupCreatePage(isPersonal: true),
-              ),
-            );
-          },
-          onNext: _groupId == null ? null : () => setState(() => _step = 5),
+        return TeachStep(
+          body: _sampleBody,
+          spans: _spans,
+          intent: _intent,
+          onIntent: (value) => setState(() => _intent = value),
+          onUseSample: (body) => setState(() => _useSample(body)),
+          onSpans: (s) => setState(() => _spans = s),
+          onSkip: () => setState(() => _step = 5),
+          onNext: () => setState(() => _step = 5),
         );
       case 5:
-        return _CategoriesStep(
+        return DestinationStep(
+          selectedId: _groupId,
+          onSelected: (id) => setState(() => _groupId = id),
+          onCreatePersonal: () => unawaited(_createPersonalDestination()),
+          onNext: _groupId == null ? null : () => setState(() => _step = 6),
+        );
+      case 6:
+        return AiStep(
           categorize: _categorize,
+          aiMode: _aiMode,
           onCategorize: (v) => setState(() => _categorize = v),
-          onNext: () => setState(() => _step = 6),
+          onAiMode: (v) => setState(() => _aiMode = v),
+          onNext: () => setState(() => _step = 7),
         );
       default:
-        return _DoneStep(onFinish: _finish);
+        return DoneStep(
+          onFinish: _finish,
+          finishing: _finishing,
+          error: _finishError,
+        );
     }
   }
-}
 
-class _ExplainStep extends StatelessWidget {
-  final VoidCallback onNext;
-
-  const _ExplainStep({required this.onNext});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          Icons.document_scanner_outlined,
-          size: 48,
-          color: theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'scanner_setup_explain_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'scanner_setup_explain_body'.tr(),
-          style: theme.textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 24),
-        _bullet(context, Icons.lock_outline, 'scanner_setup_privacy'.tr()),
-        _bullet(
-          context,
-          Icons.filter_alt_outlined,
-          'scanner_setup_filter'.tr(),
-        ),
-        _bullet(
-          context,
-          Icons.visibility_outlined,
-          'scanner_setup_review'.tr(),
-        ),
-        _bullet(context, Icons.history, 'scanner_setup_history_hint'.tr()),
-        const Spacer(),
-        FilledButton(
-          onPressed: onNext,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
+  Future<void> _createPersonalDestination() async {
+    final createdId = await context.push<String>(
+      RoutePaths.groupCreatePersonalForResult(),
     );
-  }
-
-  Widget _bullet(BuildContext context, IconData icon, String text) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: theme.colorScheme.primary),
-          const SizedBox(width: 12),
-          Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-        ],
-      ),
-    );
-  }
-}
-
-class _PermissionStep extends StatelessWidget {
-  final bool listenerEnabled;
-  final bool checking;
-  final VoidCallback onRequestPermission;
-  final VoidCallback onCheckAgain;
-  final VoidCallback onNext;
-
-  const _PermissionStep({
-    required this.listenerEnabled,
-    required this.checking,
-    required this.onRequestPermission,
-    required this.onCheckAgain,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          listenerEnabled ? Icons.check_circle : Icons.notifications_outlined,
-          size: 48,
-          color: listenerEnabled ? Colors.green : theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'scanner_setup_permission_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'scanner_setup_permission_body'.tr(),
-          style: theme.textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 24),
-        if (listenerEnabled)
-          Card(
-            color: Colors.green.withValues(alpha: 0.1),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle, color: Colors.green),
-                  const SizedBox(width: 12),
-                  Text(
-                    'scanner_permission_granted'.tr(),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: Colors.green.shade800,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          OutlinedButton.icon(
-            onPressed: onRequestPermission,
-            icon: const Icon(Icons.settings),
-            label: Text('scanner_open_settings'.tr()),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-          ),
-        const SizedBox(height: 12),
-        if (!listenerEnabled)
-          Center(
-            child: checking
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : TextButton(
-                    onPressed: onCheckAgain,
-                    child: Text('scanner_check_again'.tr()),
-                  ),
-          ),
-        const Spacer(),
-        FilledButton(
-          onPressed: listenerEnabled ? onNext : null,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
-    );
-  }
-}
-
-class _AppsStep extends StatelessWidget {
-  final List<InstalledApp> installed;
-  final Set<String> selected;
-  final String query;
-  final ValueChanged<String> onQuery;
-  final void Function(String package, String label) onToggle;
-  final void Function(String package, String label) onAddCustom;
-  final VoidCallback? onNext;
-
-  const _AppsStep({
-    required this.installed,
-    required this.selected,
-    required this.query,
-    required this.onQuery,
-    required this.onToggle,
-    required this.onAddCustom,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final q = query.trim().toLowerCase();
-    final suggestedInstalled = suggestedScannerApps.where((s) {
-      return installed.any((a) => a.packageName == s.packageName) ||
-          selected.contains(s.packageName);
-    });
-    final others = installed.where((a) {
-      if (isSuggestedScannerPackage(a.packageName)) return false;
-      if (q.isEmpty) return true;
-      return a.label.toLowerCase().contains(q) ||
-          a.packageName.toLowerCase().contains(q);
-    });
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'scanner_setup_apps_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text('scanner_setup_apps_body'.tr(), style: theme.textTheme.bodyMedium),
-        const SizedBox(height: 12),
-        TextField(
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: 'scanner_search_apps'.tr(),
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          onChanged: onQuery,
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ListView(
-            children: [
-              if (suggestedInstalled.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4, top: 4),
-                  child: Text(
-                    'scanner_suggested_apps'.tr(),
-                    style: theme.textTheme.labelLarge,
-                  ),
-                ),
-              ...suggestedInstalled.map((s) {
-                final label =
-                    installed
-                        .where((a) => a.packageName == s.packageName)
-                        .firstOrNull
-                        ?.label ??
-                    s.label;
-                return CheckboxListTile(
-                  value: selected.contains(s.packageName),
-                  onChanged: (_) => onToggle(s.packageName, label),
-                  title: Text(label),
-                  subtitle: Text(s.packageName),
-                  dense: true,
-                );
-              }),
-              ...others.take(80).map((a) {
-                return CheckboxListTile(
-                  value: selected.contains(a.packageName),
-                  onChanged: (_) => onToggle(a.packageName, a.label),
-                  title: Text(a.label),
-                  subtitle: Text(a.packageName),
-                  dense: true,
-                );
-              }),
-            ],
-          ),
-        ),
-        TextButton.icon(
-          onPressed: () => _addCustom(context),
-          icon: const Icon(Icons.add),
-          label: Text('scanner_add_sender'.tr()),
-        ),
-        FilledButton(
-          onPressed: onNext,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
-    );
-  }
-
-  void _addCustom(BuildContext context) {
-    final pkg = TextEditingController();
-    final label = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text('scanner_add_sender'.tr()),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: pkg,
-                decoration: InputDecoration(
-                  labelText: 'scanner_package_name'.tr(),
-                ),
-              ),
-              TextField(
-                controller: label,
-                decoration: InputDecoration(
-                  labelText: 'scanner_sender_label'.tr(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('cancel'.tr()),
-            ),
-            FilledButton(
-              onPressed: () {
-                final p = pkg.text.trim();
-                if (p.isEmpty) return;
-                onAddCustom(p, label.text.trim());
-                Navigator.pop(ctx);
-              },
-              child: Text('scanner_add'.tr()),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _TeachStep extends StatelessWidget {
-  final String body;
-  final List<FieldSpan> spans;
-  final VoidCallback onUseEn;
-  final VoidCallback onUseAr;
-  final ValueChanged<List<FieldSpan>> onSpans;
-  final VoidCallback onSkip;
-  final VoidCallback onNext;
-
-  const _TeachStep({
-    required this.body,
-    required this.spans,
-    required this.onUseEn,
-    required this.onUseAr,
-    required this.onSpans,
-    required this.onSkip,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final extracted = valuesFromSpans(body, spans);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'scanner_setup_teach_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'scanner_setup_teach_body'.tr(),
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            FilterChip(
-              label: Text('scanner_sample_en'.tr()),
-              selected: body == _sampleEn,
-              onSelected: (_) => onUseEn(),
-            ),
-            const SizedBox(width: 8),
-            FilterChip(
-              label: Text('scanner_sample_ar'.tr()),
-              selected: body == _sampleAr,
-              onSelected: (_) => onUseAr(),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ListView(
-            children: [
-              NotificationAnnotator(
-                title: 'scanner_sample_notification'.tr(),
-                body: body,
-                spans: spans,
-                onSpansChanged: onSpans,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                [
-                  if (extracted.amountCents != null)
-                    '${(extracted.amountCents! / 100).toStringAsFixed(2)} ${extracted.currency ?? ''}',
-                  if (extracted.merchant != null) extracted.merchant,
-                  if (extracted.place != null) extracted.place,
-                ].join(' · '),
-                style: theme.textTheme.titleSmall,
-              ),
-            ],
-          ),
-        ),
-        TextButton(onPressed: onSkip, child: Text('scanner_setup_skip'.tr())),
-        FilledButton(
-          onPressed: onNext,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
-    );
-  }
-}
-
-class _DestinationStep extends ConsumerWidget {
-  final String? selectedId;
-  final ValueChanged<String> onSelected;
-  final VoidCallback onCreatePersonal;
-  final VoidCallback? onNext;
-
-  const _DestinationStep({
-    required this.selectedId,
-    required this.onSelected,
-    required this.onCreatePersonal,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final groupsAsync = ref.watch(groupsProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'scanner_setup_dest_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text('scanner_setup_dest_body'.tr(), style: theme.textTheme.bodyMedium),
-        const SizedBox(height: 12),
-        Expanded(
-          child: groupsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Text('$e'),
-            data: (groups) {
-              final list = groups.where((g) => !g.isArchived).toList();
-              if (selectedId == null && list.isNotEmpty) {
-                final pick =
-                    list.where((g) => g.isPersonal).firstOrNull ?? list.first;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  onSelected(pick.id);
-                });
-              }
-              if (list.isEmpty) {
-                return Center(
-                  child: FilledButton.icon(
-                    onPressed: onCreatePersonal,
-                    icon: const Icon(Icons.add),
-                    label: Text('scanner_create_personal'.tr()),
-                  ),
-                );
-              }
-              return ListView(
-                children: [
-                  ScannerGroupPicker(
-                    groups: list,
-                    selectedId: selectedId,
-                    onSelected: onSelected,
-                  ),
-                  TextButton.icon(
-                    onPressed: onCreatePersonal,
-                    icon: const Icon(Icons.add),
-                    label: Text('scanner_create_personal'.tr()),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        FilledButton(
-          onPressed: onNext,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
-    );
-  }
-}
-
-class _CategoriesStep extends StatelessWidget {
-  final bool categorize;
-  final ValueChanged<bool> onCategorize;
-  final VoidCallback onNext;
-
-  const _CategoriesStep({
-    required this.categorize,
-    required this.onCategorize,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'scanner_setup_categories_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'scanner_setup_categories_body'.tr(),
-          style: theme.textTheme.bodyMedium,
-        ),
-        SwitchListTile.adaptive(
-          value: categorize,
-          onChanged: onCategorize,
-          title: Text('scanner_categorize_enabled'.tr()),
-          subtitle: Text('scanner_categorize_enabled_subtitle'.tr()),
-        ),
-        const Spacer(),
-        FilledButton(
-          onPressed: onNext,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_continue'.tr()),
-        ),
-      ],
-    );
-  }
-}
-
-class _DoneStep extends StatelessWidget {
-  final VoidCallback onFinish;
-
-  const _DoneStep({required this.onFinish});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.check_circle, size: 48, color: Colors.green),
-        const SizedBox(height: 16),
-        Text(
-          'scanner_setup_done_title'.tr(),
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text('scanner_setup_done_ready'.tr(), style: theme.textTheme.bodyLarge),
-        const Spacer(),
-        FilledButton(
-          onPressed: onFinish,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text('scanner_setup_finish'.tr()),
-        ),
-      ],
-    );
+    if (!mounted || createdId == null || createdId.isEmpty) return;
+    setState(() => _groupId = createdId);
   }
 }

@@ -1,5 +1,5 @@
 import 'package:flame/game.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'celebration_controller.dart';
@@ -35,7 +35,7 @@ class _CelebrationHostState extends ConsumerState<CelebrationHost> {
           _game = null;
         });
         if (done != null) {
-          ref.read(celebrationControllerProvider).complete(done);
+          ref.read(celebrationControllerProvider.notifier).complete(done);
         }
       },
     );
@@ -43,35 +43,28 @@ class _CelebrationHostState extends ConsumerState<CelebrationHost> {
 
   @override
   Widget build(BuildContext context) {
-    final bus = ref.watch(celebrationControllerProvider);
+    final active = ref.watch(celebrationControllerProvider);
+    if (active != null && _playing == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _ensurePlaying(active));
+      });
+    }
 
-    return ListenableBuilder(
-      listenable: bus,
-      builder: (context, _) {
-        final active = bus.active;
-        if (active != null && _playing == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            setState(() => _ensurePlaying(active));
-          });
-        }
-
-        final game = _game;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            if (game != null)
-              IgnorePointer(
-                child: GameWidget<CelebrationGame>(
-                  game: game,
-                  loadingBuilder: (_) => const SizedBox.shrink(),
-                  errorBuilder: (_, error) => const SizedBox.shrink(),
-                ),
-              ),
-          ],
-        );
-      },
+    final game = _game;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        if (game != null)
+          IgnorePointer(
+            child: GameWidget<CelebrationGame>(
+              game: game,
+              loadingBuilder: (_) => const SizedBox.shrink(),
+              errorBuilder: (_, error) => const SizedBox.shrink(),
+            ),
+          ),
+      ],
     );
   }
 }

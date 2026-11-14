@@ -1,14 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:safaeh/safaeh.dart';
+
+import '../../../core/auth/auth_providers.dart';
 import '../../../core/build_env.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/content_aligned_fab_location.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/layout_breakpoints.dart';
+import '../../../core/database/database_providers.dart';
 import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/shell_nav_layout.dart';
@@ -16,15 +15,19 @@ import '../../../core/debug/debug_menu.dart';
 import '../../../core/theme/theme_providers.dart';
 import '../../../core/widgets/app_fab.dart';
 import '../../../core/widgets/async_value_builder.dart';
+import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/sheet_option_tile.dart';
 import '../../../core/widgets/shell_menu_button.dart';
-import '../../../core/widgets/user_text.dart';
-import '../../groups/providers/groups_provider.dart';
+import '../../../core/widgets/sync_status_icon.dart';
+import '../../../core/widgets/toast.dart';
+import '../../groups/pages/show_invite_scanner.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:hisab/core/settings/settings_definitions.dart';
+
+import '../../settings/account_mode_actions.dart';
 import '../../settings/widgets/apply_setting.dart';
 import '../../groups/widgets/group_card.dart';
-import '../../groups/widgets/group_section_header.dart';
 import '../../transaction_scanner/providers/scanner_providers.dart';
 import '../providers/home_list_provider.dart';
 import '../routes.dart';
@@ -33,9 +36,10 @@ import '../widgets/home_reorderable_groups_sliver.dart';
 import '../../../domain/domain.dart';
 
 class HomePage extends ConsumerWidget {
-  const HomePage({super.key, this.routeDisplayMode});
+  const HomePage({super.key, this.routeDisplayMode, this.embedded = false});
 
   final String? routeDisplayMode;
+  final bool embedded;
 
   static String _modePathForDisplay(String display) {
     return switch (display) {
@@ -45,57 +49,60 @@ class HomePage extends ConsumerWidget {
   }
 
   Future<void> _onRefresh(WidgetRef ref) async {
-    ref.invalidate(groupsProvider);
+    await ref.read(dataSyncServiceProvider.notifier).syncNow();
   }
 
-  void _showCreateModal(BuildContext context, WidgetRef ref) {
-    ref.read(selectedGroupIdsProvider.notifier).state = {};
-    final colorScheme = Theme.of(context).colorScheme;
-    showResponsiveSheet<void>(
-      context: context,
+  Future<void> _showCreateModal(BuildContext context, WidgetRef ref) async {
+    final settings = ref.read(hisabSettingsProvidersProvider);
+    if (settings == null) {
+      if (ref.read(authServiceProvider).isDeviceGuest) {
+        context.showToast('guest_cannot_create_group'.tr());
+        return;
+      }
+    } else if (!await AccountModeActions.ensureRegistered(
+      context,
+      ref,
+      settings,
+    )) {
+      if (context.mounted) {
+        context.showToast('guest_cannot_create_group'.tr());
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    ref.read(selectedGroupIdsProvider.notifier).set({});
+    final action = await showActionSheet<String>(
+      context,
       title: 'create'.tr(),
       centerInFullViewport: false,
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).padding.bottom + 16,
-          ),
-          child: SheetOptionList(
-            children: [
-              SheetOptionTile(
-                title: 'create_group'.tr(),
-                subtitle: 'create_group_desc'.tr(),
-                leading: Icon(
-                  Icons.group_outlined,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                onTap: () {
-                  ref.read(selectedGroupIdsProvider.notifier).state = {};
-                  Navigator.pop(context);
-                  context.push(RoutePaths.groupCreate);
-                },
-              ),
-              SheetOptionTile(
-                title: 'create_personal'.tr(),
-                subtitle: 'create_personal_desc'.tr(),
-                leading: Icon(
-                  Icons.person_outline,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                onTap: () {
-                  ref.read(selectedGroupIdsProvider.notifier).state = {};
-                  Navigator.pop(context);
-                  context.push(RoutePaths.groupCreatePersonal);
-                },
-              ),
-            ],
-          ),
+      actions: [
+        SheetAction(
+          value: 'group',
+          label: 'create_group'.tr(),
+          subtitle: 'create_group_desc'.tr(),
+          leading: const Icon(Icons.group_outlined),
         ),
-      ),
+        SheetAction(
+          value: 'personal',
+          label: 'create_personal'.tr(),
+          subtitle: 'create_personal_desc'.tr(),
+          leading: const Icon(Icons.person_outline),
+        ),
+      ],
     );
+    if (!context.mounted) return;
+    ref.read(selectedGroupIdsProvider.notifier).set({});
+    switch (action) {
+      case 'group':
+        context.push(RoutePaths.groupCreate);
+      case 'personal':
+        context.push(RoutePaths.groupCreatePersonal);
+      case null:
+        return;
+    }
   }
 
-  static void _showListOptionsSheet(BuildContext context, WidgetRef ref) {
+  static void showListOptionsSheet(BuildContext context, WidgetRef ref) {
     final settings = ref.read(hisabSettingsProvidersProvider);
     if (settings == null) return;
 
@@ -110,7 +117,6 @@ class HomePage extends ConsumerWidget {
         builder: (context, ref, _) {
           final theme = Theme.of(context);
           final cs = theme.colorScheme;
-          final isTablet = LayoutBreakpoints.isTabletOrWider(context);
           final rawDisplay = ref.watch(homeListDisplayProvider);
           const validDisplays = {'list_separate', 'list_combined'};
           final display = validDisplays.contains(rawDisplay)
@@ -131,10 +137,10 @@ class HomePage extends ConsumerWidget {
 
           void setSort(String value) {
             if (value != 'custom') {
-              ref.read(homeListPendingOrderIdsProvider.notifier).state = null;
+              ref.read(homeListPendingOrderIdsProvider.notifier).set(null);
             } else {
               // Pinning is disabled in custom order — drop any selection.
-              ref.read(selectedGroupIdsProvider.notifier).state = {};
+              ref.read(selectedGroupIdsProvider.notifier).set({});
             }
             ref
                 .read(settings.provider(homeListSortSettingDef).notifier)
@@ -167,104 +173,89 @@ class HomePage extends ConsumerWidget {
             );
           }
 
-          return SafeArea(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(context).padding.bottom + 16,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!isTablet)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Text(
-                          'home_list_options'.tr(),
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+          return SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetOptionList(
+                    children: [
+                      SheetOptionTile(
+                        title: 'home_list_display_list_separate'.tr(),
+                        leading: Icon(
+                          Icons.view_agenda_outlined,
+                          color: cs.onSurfaceVariant,
                         ),
+                        selected: display == 'list_separate',
+                        onTap: () => setDisplay('list_separate'),
                       ),
-                    sectionLabel('home_list_display'.tr()),
-                    SheetOptionList(
-                      children: [
-                        SheetOptionTile(
-                          title: 'home_list_display_list_separate'.tr(),
-                          leading: Icon(
-                            Icons.view_agenda_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: display == 'list_separate',
-                          onTap: () => setDisplay('list_separate'),
+                      SheetOptionTile(
+                        title: 'home_list_display_list_combined'.tr(),
+                        leading: Icon(
+                          Icons.view_list_outlined,
+                          color: cs.onSurfaceVariant,
                         ),
-                        SheetOptionTile(
-                          title: 'home_list_display_list_combined'.tr(),
-                          leading: Icon(
-                            Icons.view_list_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: display == 'list_combined',
-                          onTap: () => setDisplay('list_combined'),
+                        selected: display == 'list_combined',
+                        onTap: () => setDisplay('list_combined'),
+                      ),
+                    ],
+                  ),
+                  sectionLabel('home_list_sort'.tr()),
+                  SheetOptionList(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    children: [
+                      SheetOptionTile(
+                        title: 'home_list_sort_created'.tr(),
+                        leading: Icon(
+                          Icons.event_outlined,
+                          color: cs.onSurfaceVariant,
                         ),
-                      ],
-                    ),
-                    sectionLabel('home_list_sort'.tr()),
-                    SheetOptionList(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      children: [
-                        SheetOptionTile(
-                          title: 'home_list_sort_created'.tr(),
-                          leading: Icon(
-                            Icons.event_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: sort == 'created_at',
-                          onTap: () => setSort('created_at'),
+                        selected: sort == 'created_at',
+                        onTap: () => setSort('created_at'),
+                      ),
+                      SheetOptionTile(
+                        title: 'home_list_sort_updated'.tr(),
+                        leading: Icon(
+                          Icons.update_outlined,
+                          color: cs.onSurfaceVariant,
                         ),
-                        SheetOptionTile(
-                          title: 'home_list_sort_updated'.tr(),
-                          leading: Icon(
-                            Icons.update_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: sort == 'updated_at',
-                          onTap: () => setSort('updated_at'),
+                        selected: sort == 'updated_at',
+                        onTap: () => setSort('updated_at'),
+                      ),
+                      SheetOptionTile(
+                        title: 'home_list_sort_custom'.tr(),
+                        subtitle: 'home_list_hold_to_reorder'.tr(),
+                        leading: Icon(
+                          Icons.swap_vert_rounded,
+                          color: cs.onSurfaceVariant,
                         ),
-                        SheetOptionTile(
-                          title: 'home_list_sort_custom'.tr(),
-                          subtitle: 'home_list_hold_to_reorder'.tr(),
-                          leading: Icon(
-                            Icons.swap_vert_rounded,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: sort == 'custom',
-                          onTap: () => setSort('custom'),
+                        selected: sort == 'custom',
+                        onTap: () => setSort('custom'),
+                      ),
+                    ],
+                  ),
+                  sectionLabel('home_list_show_created_at'.tr()),
+                  SheetOptionList(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    children: [
+                      SheetOptionTile(
+                        title: 'home_list_show_created_at'.tr(),
+                        leading: Icon(
+                          Icons.calendar_today_outlined,
+                          color: cs.onSurfaceVariant,
                         ),
-                      ],
-                    ),
-                    sectionLabel('home_list_show_created_at'.tr()),
-                    SheetOptionList(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      children: [
-                        SheetOptionTile(
-                          title: 'home_list_show_created_at'.tr(),
-                          leading: Icon(
-                            Icons.calendar_today_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          selected: showCreatedAt,
-                          trailing: Switch.adaptive(
-                            value: showCreatedAt,
-                            onChanged: setShowCreatedAt,
-                          ),
-                          onTap: () => setShowCreatedAt(!showCreatedAt),
+                        selected: showCreatedAt,
+                        trailing: Switch.adaptive(
+                          value: showCreatedAt,
+                          onChanged: setShowCreatedAt,
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                        onTap: () => setShowCreatedAt(!showCreatedAt),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           );
@@ -298,7 +289,7 @@ class HomePage extends ConsumerWidget {
     final selectedGroups = ordered != null
         ? ordered.where((g) => selectedIds.contains(g.id)).toList()
         : <Group>[];
-    const localOnly = true;
+    final localOnly = ref.watch(effectiveLocalOnlyProvider);
     final rawDisplay = ref.watch(homeListDisplayProvider);
     const validDisplays = {'list_separate', 'list_combined'};
     // Setting is the UI source of truth so list-option taps apply immediately.
@@ -333,7 +324,7 @@ class HomePage extends ConsumerWidget {
     }
 
     void clearSelection() {
-      ref.read(selectedGroupIdsProvider.notifier).state = {};
+      ref.read(selectedGroupIdsProvider.notifier).set({});
     }
 
     void toggleSelection(String groupId) {
@@ -344,7 +335,7 @@ class HomePage extends ConsumerWidget {
       } else {
         next.add(groupId);
       }
-      ref.read(selectedGroupIdsProvider.notifier).state = next;
+      ref.read(selectedGroupIdsProvider.notifier).set(next);
     }
 
     void pinSelected() {
@@ -397,84 +388,97 @@ class HomePage extends ConsumerWidget {
           final contentAreaWidth = layoutConstraints.maxWidth;
 
           return Scaffold(
+            primary: !embedded,
+            // The shell width already animates. Let the FAB follow its resolved
+            // layout offset without Scaffold replaying scale/rotation motion.
+            floatingActionButtonAnimator:
+                const SafaehLayoutFollowingFabAnimator(),
             floatingActionButtonLocation:
                 SafaehBottomNavAwareFabLocation.resolve(
                   context,
-                  base: ContentAlignedFabLocation.of(
+                  base: SafaehContentAlignedFabLocation.of(
                     context,
                     contentAreaWidth: contentAreaWidth,
                   ),
                 ),
-            appBar: ContentAlignedAppBar(
-              contentAreaWidth: contentAreaWidth,
-              leadingWidth: ShellAppBarLeading.widthFor(context),
-              leading: effectiveSelectionMode
-                  ? IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: clearSelection,
-                      tooltip: 'cancel'.tr(),
-                    )
-                  : const ShellAppBarLeading(fallback: SizedBox.shrink()),
-              title: effectiveSelectionMode
-                  ? (selectedGroups.length == 1
-                        ? UserText(
-                            selectedGroups.first.name,
+            appBar: embedded
+                ? null
+                : SafaehContentAlignedAppBar.forContentArea(
+                    context,
+                    contentAreaWidth: contentAreaWidth,
+                    leadingWidth: ShellAppBarLeading.widthFor(context),
+                    leading: effectiveSelectionMode
+                        ? IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: clearSelection,
+                            tooltip: 'cancel'.tr(),
+                          )
+                        : const ShellAppBarLeading(fallback: SyncStatusChip()),
+                    title: effectiveSelectionMode
+                        ? (selectedGroups.length == 1
+                              ? SafaehUserText(
+                                  selectedGroups.first.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : Text(
+                                  'selected_count'.tr(
+                                    namedArgs: {
+                                      'count': selectedGroups.length.toString(),
+                                    },
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ))
+                        : showExperimentThemes
+                        ? const ExperimentTitle()
+                        : Text(
+                            appNameTranslationKey.tr(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                          )
-                        : Text(
-                            'selected_count'.tr(
-                              namedArgs: {
-                                'count': selectedGroups.length.toString(),
-                              },
+                          ),
+                    actions: effectiveSelectionMode
+                        ? [
+                            IconButton(
+                              icon: const Icon(Icons.push_pin),
+                              onPressed: selectionAllPinned
+                                  ? unpinSelected
+                                  : pinSelected,
+                              tooltip: selectionAllPinned
+                                  ? 'unpin'.tr()
+                                  : 'pin'.tr(),
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ))
-                  : showExperimentThemes
-                  ? _ExperimentTitle()
-                  : Text(
-                      appNameTranslationKey.tr(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-              actions: effectiveSelectionMode
-                  ? [
-                      IconButton(
-                        icon: const Icon(Icons.push_pin),
-                        onPressed: selectionAllPinned
-                            ? unpinSelected
-                            : pinSelected,
-                        tooltip: selectionAllPinned ? 'unpin'.tr() : 'pin'.tr(),
-                      ),
-                    ]
-                  : [
-                      Semantics(
-                        label: 'home_list_options'.tr(),
-                        button: true,
-                        child: IconButton(
-                          icon: const Icon(Icons.view_list),
-                          onPressed: () {
-                            clearSelection();
-                            _showListOptionsSheet(context, ref);
-                          },
-                          tooltip: 'home_list_options'.tr(),
-                        ),
-                      ),
-                      Semantics(
-                        label: 'archived_groups'.tr(),
-                        button: true,
-                        child: IconButton(
-                          icon: const Icon(Icons.archive_outlined),
-                          onPressed: () {
-                            clearSelection();
-                            context.push(RoutePaths.archivedGroups);
-                          },
-                          tooltip: 'archived_groups'.tr(),
-                        ),
-                      ),
-                    ],
-            ),
-            body: ConstrainedContent(
+                          ]
+                        : [
+                            if (ShellAppBarLeading.syncInActions(context))
+                              const SyncStatusChip(),
+                            Semantics(
+                              label: 'home_list_options'.tr(),
+                              button: true,
+                              child: IconButton(
+                                icon: const Icon(Icons.view_list),
+                                onPressed: () {
+                                  clearSelection();
+                                  showListOptionsSheet(context, ref);
+                                },
+                                tooltip: 'home_list_options'.tr(),
+                              ),
+                            ),
+                            Semantics(
+                              label: 'archived_groups'.tr(),
+                              button: true,
+                              child: IconButton(
+                                icon: const Icon(Icons.archive_outlined),
+                                onPressed: () {
+                                  clearSelection();
+                                  context.push(RoutePaths.archivedGroups);
+                                },
+                                tooltip: 'archived_groups'.tr(),
+                              ),
+                            ),
+                          ],
+                  ),
+            body: SafaehContentBand(
+              railAware: true,
               child: AsyncValueBuilder<List<Group>>(
                 value: orderedAsync,
                 data: (context, ordered) {
@@ -489,78 +493,22 @@ class HomePage extends ConsumerWidget {
                   }
 
                   if (isEmpty) {
-                    return wrapRefresh(
-                      LayoutBuilder(
-                        builder: (context, constraints) =>
-                            SingleChildScrollView(
-                              key: const PageStorageKey<String>(
-                                'home_list_empty',
-                              ),
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: EdgeInsets.only(
-                                bottom: ShellNavLayout.bottomNavListInset(
-                                  context,
-                                ),
-                              ),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: constraints.maxHeight,
-                                ),
-                                child: Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(32.0),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Container(
-                                          width: 72,
-                                          height: 72,
-                                          decoration: BoxDecoration(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primaryContainer
-                                                .withValues(alpha: 0.55),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: Icon(
-                                            Icons.group_outlined,
-                                            size: 34,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 16),
-                                        Text(
-                                          'no_groups'.tr(),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'add_first_group'.tr(),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodyMedium
-                                              ?.copyWith(
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurfaceVariant,
-                                              ),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
+                    return LayoutBuilder(
+                      builder: (context, constraints) => SizedBox(
+                        key: const PageStorageKey<String>('home_list_empty'),
+                        height: constraints.maxHeight,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: ShellNavLayout.bottomNavOverlayInset(
+                              context,
                             ),
+                          ),
+                          child: SafaehEmptyState(
+                            icon: Icons.group_outlined,
+                            title: 'no_groups'.tr(),
+                            subtitle: 'add_first_group'.tr(),
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -610,9 +558,7 @@ class HomePage extends ConsumerWidget {
                                 if (cur.isEmpty) {
                                   ref
                                       .read(selectedGroupIdsProvider.notifier)
-                                      .state = {
-                                    group.id,
-                                  };
+                                      .set({group.id});
                                 } else {
                                   toggleSelection(group.id);
                                 }
@@ -625,8 +571,9 @@ class HomePage extends ConsumerWidget {
                   Future<void> persistOrder(List<Group> newOrder) async {
                     if (settings == null) return;
                     final newOrderIds = newOrder.map((g) => g.id).toList();
-                    ref.read(homeListPendingOrderIdsProvider.notifier).state =
-                        newOrderIds;
+                    ref
+                        .read(homeListPendingOrderIdsProvider.notifier)
+                        .set(newOrderIds);
                     final orderOk = await applySetting(
                       ref,
                       settings,
@@ -644,8 +591,9 @@ class HomePage extends ConsumerWidget {
                         sortOk &&
                         pending != null &&
                         pending.join(',') == newOrderIds.join(',')) {
-                      ref.read(homeListPendingOrderIdsProvider.notifier).state =
-                          null;
+                      ref
+                          .read(homeListPendingOrderIdsProvider.notifier)
+                          .set(null);
                     }
                   }
 
@@ -694,7 +642,7 @@ class HomePage extends ConsumerWidget {
                                   16,
                                   8,
                                 ),
-                                child: GroupSectionHeader(
+                                child: SafaehSectionHeader(
                                   label: 'personal'.tr(),
                                 ),
                               ),
@@ -721,7 +669,7 @@ class HomePage extends ConsumerWidget {
                           SliverToBoxAdapter(
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                              child: GroupSectionHeader(label: 'groups'.tr()),
+                              child: SafaehSectionHeader(label: 'groups'.tr()),
                             ),
                           ),
                           if (shared.isEmpty)
@@ -731,15 +679,10 @@ class HomePage extends ConsumerWidget {
                                   horizontal: 24,
                                   vertical: 12,
                                 ),
-                                child: Text(
-                                  'no_groups'.tr(),
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                  textAlign: TextAlign.center,
+                                child: SafaehEmptyState(
+                                  icon: Icons.group_outlined,
+                                  title: 'no_groups'.tr(),
+                                  iconSize: 40,
                                 ),
                               ),
                             )
@@ -799,8 +742,13 @@ class HomePage extends ConsumerWidget {
               ),
             ),
             floatingActionButton: _HomeFabCluster(
+              key: const ValueKey<String>('home_fab_cluster'),
               localOnly: localOnly,
               onCreate: () => _showCreateModal(context, ref),
+              onScan: (fabOrigin) {
+                clearSelection();
+                showInviteScanner(context, origin: fabOrigin);
+              },
             ),
           );
         },
@@ -811,20 +759,27 @@ class HomePage extends ConsumerWidget {
 
 class _HomeFabCluster extends StatefulWidget {
   const _HomeFabCluster({
+    super.key,
     required this.localOnly,
     required this.onCreate,
+    required this.onScan,
   });
 
   final bool localOnly;
   final VoidCallback onCreate;
+  final void Function(Rect? fabOrigin) onScan;
 
   @override
   State<_HomeFabCluster> createState() => _HomeFabClusterState();
 }
 
 class _HomeFabClusterState extends State<_HomeFabCluster> {
+  final GlobalKey _scanFabKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
+    // With two FABs, only the top scan FAB idles; create keeps press motion.
+    // In local-only mode create is alone, so it keeps idle motion.
     final createFab = AppFab(
       icon: Icons.add,
       heroTag: 'create_group',
@@ -835,12 +790,56 @@ class _HomeFabClusterState extends State<_HomeFabCluster> {
       playIdleMotion: widget.localOnly,
     );
 
-    return createFab;
+    if (widget.localOnly) return createFab;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const fabHeight = AppFab.size;
+        const twoFabHeight = fabHeight * 2;
+        final spacing = (constraints.maxHeight >= twoFabHeight + 12)
+            ? 12.0
+            : (constraints.maxHeight - twoFabHeight).clamp(0.0, 12.0);
+        final column = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            KeyedSubtree(
+              key: _scanFabKey,
+              child: AppFab(
+                icon: Icons.qr_code_scanner,
+                heroTag: 'scan_invite',
+                semanticsLabel: 'scan_invite'.tr(),
+                tooltip: 'scan_invite'.tr(),
+                onPressed: () {
+                  final box =
+                      _scanFabKey.currentContext?.findRenderObject()
+                          as RenderBox?;
+                  final origin = box == null
+                      ? null
+                      : box.localToGlobal(Offset.zero) & box.size;
+                  widget.onScan(origin);
+                },
+              ),
+            ),
+            SizedBox(height: spacing),
+            createFab,
+          ],
+        );
+        if (constraints.maxHeight.isFinite &&
+            constraints.maxHeight < twoFabHeight &&
+            constraints.maxHeight > 0) {
+          return FittedBox(alignment: Alignment.bottomCenter, child: column);
+        }
+        return column;
+      },
+    );
   }
 }
 
 /// Tappable app title with current experiment style name below (smaller font). Cycles through 6 styles on tap.
-class _ExperimentTitle extends ConsumerWidget {
+class ExperimentTitle extends ConsumerWidget {
+  const ExperimentTitle({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final index = ref.watch(experimentStyleIndexProvider);
@@ -849,7 +848,7 @@ class _ExperimentTitle extends ConsumerWidget {
     return GestureDetector(
       onTap: () {
         final nextIndex = (index + 1) % 6;
-        ref.read(experimentStyleIndexProvider.notifier).state = nextIndex;
+        ref.read(experimentStyleIndexProvider.notifier).set(nextIndex);
       },
       child: FittedBox(
         fit: BoxFit.scaleDown,

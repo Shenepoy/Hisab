@@ -1,15 +1,14 @@
 import 'package:currency_picker/currency_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:safaeh/safaeh.dart';
+
+import '../../../core/auth/auth_providers.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/layout_breakpoints.dart';
-import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/navigation/decorative_route.dart';
@@ -17,21 +16,23 @@ import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/platform/ui_perf.dart';
+import '../../../core/telemetry/telemetry_service.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/form_validators.dart';
 import '../../../core/utils/run_guarded_async.dart';
-import '../../../core/theme/accent_style.dart';
-import '../../../core/widgets/group_section_header.dart';
 import '../../../core/widgets/participant_avatar.dart';
 import '../../../core/widgets/sheet_helpers.dart';
-import '../../../core/widgets/sheet_option_tile.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../core/widgets/wizard_step_enter.dart';
 import '../../../domain/domain.dart';
+import '../../billing/providers/billing_gate_provider.dart';
+import '../../billing/widgets/billing_plus_card.dart';
+import '../../settings/account_mode_actions.dart';
+
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+
 import '../utils/group_icon_utils.dart';
 import '../widgets/group_color_picker.dart';
 import '../widgets/settlement_method_picker.dart';
@@ -62,10 +63,18 @@ class GroupCreatePage extends ConsumerStatefulWidget {
   final bool isPersonal;
   final int initialStep;
 
+  /// When true, return the created group ID to the caller instead of replacing
+  /// the current route with the group detail page.
+  ///
+  /// This is used by embedded wizards (for example scanner setup) that need
+  /// to keep their own state after creating a destination.
+  final bool returnCreatedId;
+
   const GroupCreatePage({
     super.key,
     this.isPersonal = false,
     this.initialStep = 0,
+    this.returnCreatedId = false,
   });
 
   @override
@@ -402,9 +411,18 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
       ? 'household_one_person_represented'.tr()
       : 'household_direct_people_count'.tr(namedArgs: {'count': '$count'});
 
-  void _addParticipant() {
+  Future<void> _addParticipant() async {
     final name = _participantController.text.trim();
     if (FormValidators.participantName(name) != null) return;
+    if (!await confirmPlusGatedMutation(
+      context,
+      ref,
+      action: PlusGateAction.addPerson,
+      currentPeople: _draftHouseholdPeopleCount,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _draftPeople.add(_DraftPerson(id: 'draft_${_draftIdSeed++}', name: name));
       _participantController.clear();
@@ -427,6 +445,15 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
     if (!mounted || name == null) return;
     final trimmed = name.trim();
     if (FormValidators.participantName(trimmed) != null) return;
+    if (!await confirmPlusGatedMutation(
+      context,
+      ref,
+      action: PlusGateAction.addPerson,
+      currentPeople: _draftHouseholdPeopleCount,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _draftPeople.add(
         _DraftPerson(
@@ -506,6 +533,21 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
 
   Future<void> _createGroup() async {
     if (_saving) return;
+    final settings = ref.read(hisabSettingsProvidersProvider);
+    if (settings == null) {
+      if (ref.read(authServiceProvider).isDeviceGuest) {
+        if (mounted) context.showToast('guest_cannot_create_group'.tr());
+        return;
+      }
+    } else if (!await AccountModeActions.ensureRegistered(
+      context,
+      ref,
+      settings,
+    )) {
+      if (mounted) context.showToast('guest_cannot_create_group'.tr());
+      return;
+    }
+    if (!mounted) return;
     final orderedDraftPeople = _flattenDraftPeople();
     final name = _nameController.text.trim();
     if (FormValidators.groupName(name) != null) {
@@ -517,6 +559,14 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
       _nameFormKey.currentState?.validate();
       return;
     }
+    if (!await confirmPlusGatedMutation(
+      context,
+      ref,
+      action: PlusGateAction.createGroup,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() => _saving = true);
     try {
       final currencyCode = _selectedCurrency.code;
@@ -562,6 +612,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
         'Group create failed',
         context: context,
         errorToastMessage: 'create_group_failed'.tr(),
+        ref: ref,
       );
       if (id == null) return;
       // Keep the directory tree even when household counting is switched off
@@ -612,6 +663,16 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
       Log.info(
         'Group created via wizard: id=$id name="$name" currency=$currencyCode participants=${orderedDraftPeople.length + 1}',
       );
+      try {
+        await TelemetryService.sendEvent('group_created', {
+          'groupId': id,
+          'currencyCode': currencyCode,
+          'participantCount': orderedDraftPeople.length + 1,
+          'hasIcon': _selectedIcon != null,
+        }, enabled: ref.read(telemetryEnabledProvider));
+      } catch (e) {
+        Log.debug('Telemetry group_created failed', error: e);
+      }
       await fireCelebration(
         ref,
         widget.isPersonal
@@ -619,7 +680,13 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
             : CelebrationKind.newGroup,
         dedupeKey: CelebrationKeys.groupCreated(id),
       );
-      if (mounted) context.go(RoutePaths.groupDetail(id));
+      if (mounted) {
+        if (widget.returnCreatedId) {
+          Navigator.of(context).pop<String>(id);
+        } else {
+          context.go(RoutePaths.groupDetail(id));
+        }
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -629,7 +696,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: AccentSurfaces.flatPanel(Theme.of(context).colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(Theme.of(context).colorScheme),
       child: child,
     );
   }
@@ -682,7 +749,8 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
           child: Scaffold(
             // Keep fields above the keyboard on mobile / mobile web.
             resizeToAvoidBottomInset: true,
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -697,7 +765,8 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
             ),
             body: !routeReady
                 ? const SizedBox.shrink()
-                : ConstrainedContent(
+                : SafaehContentBand(
+                    railAware: true,
                     child: SafeArea(
                       child: Column(
                         children: [
@@ -828,9 +897,8 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
           ),
           Text(
             '${_currentPage + 1} / $_pageCount',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
           ),
           Expanded(
             child: Align(
@@ -935,7 +1003,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                 ),
               ),
               const SizedBox(height: ThemeConfig.spacingL),
-              GroupSectionHeader(label: 'currency'.tr()),
+              SafaehSectionHeader(label: 'currency'.tr()),
               const SizedBox(height: ThemeConfig.spacingM),
               _buildSelectableFlatRow(
                 context,
@@ -964,7 +1032,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
               ),
               if (widget.isPersonal) ...[
                 const SizedBox(height: ThemeConfig.spacingL),
-                GroupSectionHeader(label: 'my_budget'.tr()),
+                SafaehSectionHeader(label: 'my_budget'.tr()),
                 const SizedBox(height: ThemeConfig.spacingM),
                 _formPanel(
                   child: TextFormField(
@@ -975,9 +1043,8 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                     decoration: InputDecoration(
                       labelText: 'budget_amount'.tr(),
                       hintText:
-                          CurrencyHelpers.fromCode(
-                            _selectedCurrency.code,
-                          )?.symbol ??
+                          CurrencyHelpers.fromCode(_selectedCurrency.code)
+                              ?.symbol ??
                           _selectedCurrency.code,
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(
@@ -994,7 +1061,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: ThemeConfig.spacingL),
-                      GroupSectionHeader(label: 'settlement_method'.tr()),
+                      SafaehSectionHeader(label: 'settlement_method'.tr()),
                       const SizedBox(height: ThemeConfig.spacingM),
                       SettlementMethodPickerButton(
                         method: _settlementMethod,
@@ -1019,7 +1086,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                         _buildTreasurerPicker(context),
                       ],
                       const SizedBox(height: ThemeConfig.spacingL),
-                      GroupSectionHeader(label: 'group_permissions'.tr()),
+                      SafaehSectionHeader(label: 'group_permissions'.tr()),
                       const SizedBox(height: ThemeConfig.spacingM),
                       _buildPermissionsPanel(context, dense: denseSettings),
                     ],
@@ -1041,9 +1108,9 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
-      color: AccentSurfaces.emphasizedFill(
+      color: SafaehAccentSurfaces.emphasizedFill(
         colorScheme,
-        subtle: context.subtleAccents,
+        subtle: context.safaehSubtleAccents,
       ),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
@@ -1053,9 +1120,9 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: AccentSurfaces.emphasizedBorder(
+              color: SafaehAccentSurfaces.emphasizedBorder(
                 colorScheme,
-                subtle: context.subtleAccents,
+                subtle: context.safaehSubtleAccents,
               ),
             ),
           ),
@@ -1106,7 +1173,11 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
   Widget _buildDirectoryEditor(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final ownerName = 'wizard_you'.tr();
+    final profile = ref.watch(authUserProfileProvider).value;
+    final profileName = profile?.name?.trim();
+    final ownerName = (profileName != null && profileName.isNotEmpty)
+        ? profileName
+        : 'wizard_you'.tr();
     final owner = _DraftPerson(
       id: _draftOwnerId,
       name: ownerName,
@@ -1116,7 +1187,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: AccentSurfaces.flatPanel(colorScheme),
+      decoration: SafaehAccentSurfaces.flatPanel(colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1170,7 +1241,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
             context,
             owner,
             depth: 0,
-            avatarId: null,
+            avatarId: profile?.avatarId,
             isOwner: true,
           ),
           for (final person in _draftPeople.where(
@@ -1294,7 +1365,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                 ? colorScheme.primary
                 : colorScheme.onSurface,
           ),
-          title: UserText(
+          title: SafaehUserText(
             isOwner ? 'wizard_you'.tr() : person.name,
             style: theme.textTheme.bodyLarge?.copyWith(
               fontWeight: FontWeight.w600,
@@ -1362,7 +1433,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
           ),
           const SizedBox(height: ThemeConfig.spacingL),
 
-          GroupSectionHeader(label: 'wizard_icon_label'.tr()),
+          SafaehSectionHeader(label: 'wizard_icon_label'.tr()),
           const SizedBox(height: ThemeConfig.spacingM),
           GridView.builder(
             shrinkWrap: true,
@@ -1433,7 +1504,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
 
           const SizedBox(height: ThemeConfig.spacingXL),
 
-          GroupSectionHeader(label: 'wizard_color_label'.tr()),
+          SafaehSectionHeader(label: 'wizard_color_label'.tr()),
           const SizedBox(height: ThemeConfig.spacingM),
           GroupColorPicker(
             selectedColor: _selectedColor,
@@ -1466,42 +1537,40 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
           const SizedBox(height: ThemeConfig.spacingL),
 
           Container(
+            key: const Key('wizard_review_card'),
             width: double.infinity,
             padding: const EdgeInsets.all(ThemeConfig.spacingL),
-            decoration: AccentSurfaces.panel(
+            decoration: SafaehAccentSurfaces.panel(
               colorScheme,
-              subtle: context.subtleAccents,
+              subtle: context.safaehSubtleAccents,
               accentContainer: _selectedColor.withValues(alpha: 0.35),
               accentBorder: _selectedColor,
               radius: ThemeConfig.radiusXL,
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Builder(
-                  builder: (_) {
-                    final fgOnColor = ThemeConfig.foregroundOnBackground(
-                      _selectedColor,
-                    );
-                    return CircleAvatar(
-                      radius: 40,
-                      backgroundColor: _selectedColor,
-                      child:
-                          iconDef != null && iconDef.key != groupIconLetterKey
-                          ? Icon(iconDef.icon, size: 40, color: fgOnColor)
-                          : Text(
-                              _nameController.text.trim().isNotEmpty
-                                  ? _nameController.text.trim()[0].toUpperCase()
-                                  : '?',
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                color: fgOnColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                    );
-                  },
+                Center(
+                  child: Builder(
+                    builder: (_) {
+                      final fgOnColor = ThemeConfig.foregroundOnBackground(
+                        _selectedColor,
+                      );
+                      return SafaehGlyphAvatar(
+                        radius: 40,
+                        backgroundColor: _selectedColor,
+                        foregroundColor: fgOnColor,
+                        icon:
+                            iconDef != null && iconDef.key != groupIconLetterKey
+                            ? iconDef.icon
+                            : null,
+                        letter: _nameController.text.trim(),
+                      );
+                    },
+                  ),
                 ),
                 const SizedBox(height: ThemeConfig.spacingM),
-                UserText(
+                SafaehUserText(
                   _nameController.text.trim(),
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
@@ -1510,124 +1579,108 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                 ),
                 const SizedBox(height: ThemeConfig.spacingL),
                 const Divider(),
-                const SizedBox(height: ThemeConfig.spacingS),
-
-                _SummaryRow(
-                  icon: Icons.attach_money,
-                  label: 'currency'.tr(),
-                  value: CurrencyHelpers.shortLabel(_selectedCurrency),
-                  onEdit: () => _goToPage(0),
+                const SizedBox(height: ThemeConfig.spacingXS),
+                ..._reviewSummaryRows(
+                  iconDef: iconDef,
+                  totalParticipants: totalParticipants,
                 ),
-                if (widget.isPersonal) ...[
-                  const SizedBox(height: ThemeConfig.spacingM),
-                  Builder(
-                    builder: (_) {
-                      final budgetCents = _budgetAmountCentsFromField();
-                      return _SummaryRow(
-                        icon: Icons.account_balance_wallet_outlined,
-                        label: 'my_budget'.tr(),
-                        value: budgetCents != null
-                            ? CurrencyFormatter.formatCentsAsWholeUnits(
-                                budgetCents,
-                                _selectedCurrency.code,
-                              )
-                            : '—',
-                        onEdit: () => _goToPage(0),
-                      );
-                    },
-                  ),
-                ],
-                const SizedBox(height: ThemeConfig.spacingM),
-
-                _SummaryRow(
-                  icon: Icons.people_outline,
-                  label: 'participants'.tr(),
-                  value: widget.isPersonal ? '1' : '$totalParticipants',
-                  onEdit: () => _goToPage(widget.isPersonal ? 0 : 1),
-                ),
-                if (!widget.isPersonal && _householdCountingEnabled) ...[
-                  const SizedBox(height: ThemeConfig.spacingS),
-                  _SummaryRow(
-                    icon: Icons.account_tree_outlined,
-                    label: 'household_counting'.tr(),
-                    value: _householdPeopleLabel(_draftHouseholdPeopleCount),
-                    onEdit: () => _goToPage(1),
-                  ),
-                ],
-                if (!widget.isPersonal && _draftPeople.isNotEmpty) ...[
-                  const SizedBox(height: ThemeConfig.spacingS),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _flattenDraftPeople()
-                        .map(
-                          (person) => Chip(
-                            label: UserText(person.name),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: ThemeConfig.spacingM),
-
-                if (_selectedIcon != null) ...[
-                  _SummaryRow(
-                    icon: iconDef?.icon ?? Icons.grid_view_rounded,
-                    label: 'wizard_icon_label'.tr(),
-                    value: iconDef?.labelKey.tr() ?? '',
-                    onEdit: () => _goToPage(widget.isPersonal ? 1 : 2),
-                  ),
-                  const SizedBox(height: ThemeConfig.spacingM),
-                ],
-
-                Row(
-                  children: [
-                    Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: _selectedColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: ThemeConfig.spacingS),
-                    Text(
-                      'wizard_color_label'.tr(),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: () => _goToPage(widget.isPersonal ? 1 : 2),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
-                ),
-                if (!widget.isPersonal) ...[
-                  const SizedBox(height: ThemeConfig.spacingM),
-                  _SummaryRow(
-                    icon: Icons.account_balance_outlined,
-                    label: 'settlement_method'.tr(),
-                    value: settlementMethodLabel(_settlementMethod),
-                    onEdit: () => _goToPage(0),
-                  ),
-                  if (_settlementMethod == SettlementMethod.treasurer) ...[
-                    const SizedBox(height: ThemeConfig.spacingS),
-                    _SummaryRow(
-                      icon: Icons.person_pin_circle_outlined,
-                      label: 'select_treasurer'.tr(),
-                      value: _treasurerDisplayName(),
-                      onEdit: () => _goToPage(0),
-                    ),
-                  ],
-                ],
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  List<Widget> _reviewSummaryRows({
+    required GroupIconOption? iconDef,
+    required int totalParticipants,
+  }) {
+    final participantPeople = _flattenDraftPeople();
+    final rows = <Widget>[
+      _SummaryRow(
+        icon: Icons.attach_money,
+        label: 'currency'.tr(),
+        value: CurrencyHelpers.shortLabel(_selectedCurrency),
+        onEdit: () => _goToPage(0),
+      ),
+      if (widget.isPersonal)
+        Builder(
+          builder: (_) {
+            final budgetCents = _budgetAmountCentsFromField();
+            return _SummaryRow(
+              icon: Icons.account_balance_wallet_outlined,
+              label: 'my_budget'.tr(),
+              value: budgetCents != null
+                  ? CurrencyFormatter.formatCentsAsWholeUnits(
+                      budgetCents,
+                      _selectedCurrency.code,
+                    )
+                  : '—',
+              onEdit: () => _goToPage(0),
+            );
+          },
+        ),
+      _SummaryRow(
+        icon: Icons.people_outline,
+        label: 'participants'.tr(),
+        value: widget.isPersonal ? '1' : '$totalParticipants',
+        onEdit: () => _goToPage(widget.isPersonal ? 0 : 1),
+        below: !widget.isPersonal && participantPeople.isNotEmpty
+            ? Wrap(
+                spacing: ThemeConfig.spacingS,
+                runSpacing: ThemeConfig.spacingS,
+                alignment: WrapAlignment.start,
+                crossAxisAlignment: WrapCrossAlignment.start,
+                children: participantPeople
+                    .map(
+                      (person) => Chip(
+                        label: SafaehUserText(person.name),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    )
+                    .toList(),
+              )
+            : null,
+      ),
+      if (!widget.isPersonal && _householdCountingEnabled)
+        _SummaryRow(
+          icon: Icons.account_tree_outlined,
+          label: 'household_counting'.tr(),
+          value: _householdPeopleLabel(_draftHouseholdPeopleCount),
+          onEdit: () => _goToPage(1),
+        ),
+      if (_selectedIcon != null)
+        _SummaryRow(
+          icon: iconDef?.icon ?? Icons.grid_view_rounded,
+          label: 'wizard_icon_label'.tr(),
+          value: iconDef?.labelKey.tr() ?? '',
+          onEdit: () => _goToPage(widget.isPersonal ? 1 : 2),
+        ),
+      _SummaryRow(
+        icon: Icons.palette_outlined,
+        label: 'wizard_color_label'.tr(),
+        onEdit: () => _goToPage(widget.isPersonal ? 1 : 2),
+        valueChild: _ReviewColorSwatch(color: _selectedColor),
+      ),
+      if (!widget.isPersonal) ...[
+        _SummaryRow(
+          icon: Icons.account_balance_outlined,
+          label: 'settlement_method'.tr(),
+          value: settlementMethodLabel(_settlementMethod),
+          onEdit: () => _goToPage(0),
+        ),
+        if (_settlementMethod == SettlementMethod.treasurer)
+          _SummaryRow(
+            icon: Icons.person_pin_circle_outlined,
+            label: 'select_treasurer'.tr(),
+            value: _treasurerDisplayName(),
+            onEdit: () => _goToPage(0),
+          ),
+      ],
+    ];
+    return rows;
   }
 
   Widget _buildPermissionsPanel(BuildContext context, {required bool dense}) {
@@ -1693,6 +1746,13 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
 
   /// Owner display name for the treasurer picker (create-time, before save).
   String _ownerTreasurerLabel() {
+    final user = ref.read(authServiceProvider).currentUser;
+    final raw =
+        user?.metadata['display_name'] as String? ??
+        user?.fullName ??
+        user?.email;
+    final trimmed = raw?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
     return 'default_owner_name'.tr();
   }
 
@@ -1762,66 +1822,20 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
   Future<void> _showTreasurerPicker() async {
     FocusManager.instance.primaryFocus?.unfocus();
     _syncTreasurerSelection();
-    final theme = Theme.of(context);
     final ownerLabel = _ownerTreasurerLabel();
-    // Use a wrapper so barrier-dismiss (null) ≠ explicit owner selection.
-    final chosen = await showResponsiveSheet<_TreasurerPick>(
-      context: context,
+    final chosen = await showOptionPickerSheet<String>(
+      context,
       title: 'select_treasurer'.tr(),
-      maxHeight: MediaQuery.of(context).size.height * 0.75,
-      isScrollControlled: true,
       centerInFullViewport: true,
-      child: Builder(
-        builder: (ctx) => SafeArea(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            child: Padding(
-              padding: EdgeInsets.only(
-                bottom:
-                    MediaQuery.of(ctx).padding.bottom + ThemeConfig.spacingM,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!LayoutBreakpoints.isTabletOrWider(context))
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                      child: Text(
-                        'select_treasurer'.tr(),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  SheetOptionList(
-                    children: [
-                      SheetOptionTile(
-                        title: ownerLabel,
-                        selected: _treasurerParticipantName == null,
-                        onTap: () =>
-                            Navigator.pop(ctx, const _TreasurerPick.owner()),
-                      ),
-                      for (final person in _flattenDraftPeople())
-                        SheetOptionTile(
-                          title: person.name,
-                          selected: _treasurerParticipantName == person.name,
-                          onTap: () => Navigator.pop(
-                            ctx,
-                            _TreasurerPick.named(person.name),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: ThemeConfig.spacingM),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+      selected: _treasurerParticipantName ?? '',
+      options: [
+        SheetPickerOption(value: '', label: ownerLabel),
+        for (final person in _flattenDraftPeople())
+          SheetPickerOption(value: person.name, label: person.name),
+      ],
     );
     if (!mounted || chosen == null) return;
-    setState(() => _treasurerParticipantName = chosen.name);
+    setState(() => _treasurerParticipantName = chosen.isEmpty ? null : chosen);
   }
 
   void _goToPage(int page) {
@@ -1829,56 +1843,118 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
   }
 }
 
-/// Sheet result for treasurer picker (distinguishes dismiss from owner pick).
-class _TreasurerPick {
-  final String? name;
-  const _TreasurerPick.owner() : name = null;
-  const _TreasurerPick.named(this.name);
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Summary row widget
 // ─────────────────────────────────────────────────────────────────────────────
 
+class _ReviewColorSwatch extends StatelessWidget {
+  const _ReviewColorSwatch({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final outline = Theme.of(context).colorScheme.onSurface;
+    return Container(
+      width: 20,
+      height: 20,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: outline.withValues(alpha: 0.28)),
+      ),
+    );
+  }
+}
+
 class _SummaryRow extends StatelessWidget {
   final IconData icon;
   final String label;
-  final String value;
+  final String? value;
+  final Widget? valueChild;
+  final Widget? below;
   final VoidCallback onEdit;
 
   const _SummaryRow({
     required this.icon,
     required this.label,
-    required this.value,
     required this.onEdit,
+    this.value,
+    this.valueChild,
+    this.below,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: ThemeConfig.spacingS),
-        Text(label, style: theme.textTheme.bodyMedium),
-        const Spacer(),
-        Flexible(
-          child: Text(
-            value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w600,
+    final colorScheme = theme.colorScheme;
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    final semanticValue = value?.trim();
+
+    return Semantics(
+      button: true,
+      label: semanticValue != null && semanticValue.isNotEmpty
+          ? '$label: $semanticValue'
+          : label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onEdit,
+          borderRadius: BorderRadius.circular(ThemeConfig.radiusM),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: ThemeConfig.spacingS),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+                    const SizedBox(width: ThemeConfig.spacingM),
+                    Expanded(
+                      flex: 3,
+                      child: Text(label, style: theme.textTheme.bodyMedium),
+                    ),
+                    const SizedBox(width: ThemeConfig.spacingM),
+                    Expanded(
+                      flex: 2,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child:
+                            valueChild ??
+                            Text(
+                              value ?? '',
+                              style: valueStyle,
+                              textAlign: TextAlign.end,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: ThemeConfig.spacingS),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+                if (below != null) ...[
+                  const SizedBox(height: ThemeConfig.spacingS),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 20 + ThemeConfig.spacingM,
+                    ),
+                    child: below,
+                  ),
+                ],
+              ],
             ),
-            textAlign: TextAlign.end,
-            overflow: TextOverflow.ellipsis,
           ),
         ),
-        const SizedBox(width: 4),
-        IconButton(
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          onPressed: onEdit,
-          visualDensity: VisualDensity.compact,
-        ),
-      ],
+      ),
     );
   }
 }

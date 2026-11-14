@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +10,7 @@ import 'package:hisab/features/groups/pages/group_analytics_page.dart';
 import 'package:hisab/features/groups/pages/group_detail_page.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
-import 'package:hisab/features/groups/widgets/group_section_header.dart';
+import 'package:safaeh/safaeh.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 
 import '../widget_test_helpers.dart';
@@ -63,21 +63,17 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(group)),
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(<Expense>[])),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(participants)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
-          myMemberInGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(null)),
+          effectiveLocalOnlyProvider.overrideWith((ref) => true),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(group)),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(<Expense>[])),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(participants)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
+          myMemberInGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(null)),
         ],
         child: EasyLocalization(
           path: 'assets/translations',
@@ -180,21 +176,17 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(group)),
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(expenses)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(participants)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
-          myMemberInGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(null)),
+          effectiveLocalOnlyProvider.overrideWith((ref) => true),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(group)),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(expenses)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(participants)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
+          myMemberInGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(null)),
         ],
         child: EasyLocalization(
           path: 'assets/translations',
@@ -298,21 +290,17 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          futureGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(group)),
-          expensesByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(expenses)),
-          participantsByGroupProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(participants)),
-          tagsByGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
-          myMemberInGroupProvider(
-            groupId,
-          ).overrideWithValue(const AsyncValue.data(null)),
+          effectiveLocalOnlyProvider.overrideWith((ref) => true),
+          futureGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(group)),
+          expensesByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(expenses)),
+          participantsByGroupProvider(groupId)
+              .overrideWithValue(AsyncValue.data(participants)),
+          tagsByGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
+          myMemberInGroupProvider(groupId)
+              .overrideWithValue(const AsyncValue.data(null)),
         ],
         child: EasyLocalization(
           path: 'assets/translations',
@@ -326,7 +314,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(GroupAnalyticsPage), findsOneWidget);
-    expect(find.byType(GroupSectionHeader), findsWidgets);
+    expect(find.byType(SafaehSectionHeader), findsWidgets);
   });
 
   testWidgets(
@@ -366,21 +354,17 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            futureGroupProvider(
-              groupId,
-            ).overrideWithValue(AsyncValue.data(group)),
-            expensesByGroupProvider(
-              groupId,
-            ).overrideWithValue(const AsyncValue.data(<Expense>[])),
-            participantsByGroupProvider(
-              groupId,
-            ).overrideWithValue(AsyncValue.data(participants)),
-            tagsByGroupProvider(
-              groupId,
-            ).overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
-            myMemberInGroupProvider(
-              groupId,
-            ).overrideWithValue(const AsyncValue.data(null)),
+            effectiveLocalOnlyProvider.overrideWith((ref) => true),
+            futureGroupProvider(groupId)
+                .overrideWithValue(AsyncValue.data(group)),
+            expensesByGroupProvider(groupId)
+                .overrideWithValue(const AsyncValue.data(<Expense>[])),
+            participantsByGroupProvider(groupId)
+                .overrideWithValue(AsyncValue.data(participants)),
+            tagsByGroupProvider(groupId)
+                .overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
+            myMemberInGroupProvider(groupId)
+                .overrideWithValue(const AsyncValue.data(null)),
           ],
           child: EasyLocalization(
             path: 'assets/translations',

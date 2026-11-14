@@ -4,25 +4,22 @@ import 'package:hisab/domain/domain.dart';
 
 void main() {
   group('Expense', () {
-    test(
-      'effectiveBaseAmountCents returns amountCents when baseAmountCents is null',
-      () {
-        final expense = Expense(
-          id: 'e1',
-          groupId: 'g1',
-          payerParticipantId: 'p1',
-          amountCents: 3000,
-          currencyCode: 'USD',
-          title: 'Test',
-          date: DateTime(2025, 1, 1),
-          splitType: SplitType.equal,
-          splitShares: {},
-          createdAt: DateTime(2025, 1, 1),
-          updatedAt: DateTime(2025, 1, 1),
-        );
-        expect(expense.effectiveBaseAmountCents, 3000);
-      },
-    );
+    test('effectiveBaseAmountCents returns amountCents when baseAmountCents is null', () {
+      final expense = Expense(
+        id: 'e1',
+        groupId: 'g1',
+        payerParticipantId: 'p1',
+        amountCents: 3000,
+        currencyCode: 'USD',
+        title: 'Test',
+        date: DateTime(2025, 1, 1),
+        splitType: SplitType.equal,
+        splitShares: {},
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 1, 1),
+      );
+      expect(expense.effectiveBaseAmountCents, 3000);
+    });
 
     test('effectiveBaseAmountCents returns baseAmountCents when set', () {
       final expense = Expense(
@@ -62,6 +59,39 @@ void main() {
       );
       expect(blank().hasBlankTag, isTrue);
       expect(blank().copyWith(tag: 'Food').hasBlankTag, isFalse);
+    });
+
+    test('ExpenseLocation json round-trip and copyWith clearLocation', () {
+      const location = ExpenseLocation(
+        latitude: 24.7136,
+        longitude: 46.6753,
+        address: 'Riyadh',
+        source: ExpenseLocationSource.device,
+      );
+      final decoded = ExpenseLocation.fromJson(location.toJson());
+      expect(decoded, location);
+      expect(location.label, 'Riyadh');
+      expect(
+        const ExpenseLocation(latitude: 24.7136, longitude: 46.6753).label,
+        '24.71360, 46.67530',
+      );
+
+      Expense blank() => Expense(
+        id: 'e1',
+        groupId: 'g1',
+        payerParticipantId: 'p1',
+        amountCents: 100,
+        currencyCode: 'USD',
+        title: 't',
+        date: DateTime(2025, 1, 1),
+        splitType: SplitType.equal,
+        splitShares: const {},
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 1, 1),
+        location: location,
+      );
+      expect(blank().location, location);
+      expect(blank().copyWith(clearLocation: true).location, isNull);
     });
   });
 

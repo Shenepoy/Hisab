@@ -16,6 +16,19 @@ void main() {
     expect(back.last.end, 19);
   });
 
+  test('valuesFromSpans strips an attached Arabic particle from merchant', () {
+    const body = 'Paid at بـStarbucks';
+    final start = body.indexOf('بـStarbucks');
+    final values = valuesFromSpans(body, [
+      FieldSpan(
+        role: FieldRole.merchant,
+        start: start,
+        end: start + 'بـStarbucks'.length,
+      ),
+    ]);
+    expect(values.merchant, 'Starbucks');
+  });
+
   test('valuesFromSpans parses amounts that include currency text', () {
     const body = 'Paid 42.50 SAR at Store';
     final values = valuesFromSpans(body, const [

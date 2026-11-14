@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+
 import '../../core/navigation/app_page.dart';
 import '../groups/pages/group_detail_page.dart';
 import 'pages/expense_detail_shell.dart';
@@ -30,35 +31,23 @@ List<RouteBase> getExpenseRoutes() {
         );
       },
       routes: [
-        ShellRoute(
-          builder: (context, state, child) {
+        GoRoute(
+          path: ':eid',
+          pageBuilder: (context, state) {
             final groupId = state.pathParameters['id'] ?? '';
-            final pathSegments = state.uri.pathSegments;
-            final expenseId =
-                state.pathParameters['eid'] ??
-                (pathSegments.length >= 4 ? pathSegments[3] : '');
-            return ExpenseDetailShell(
-              groupId: groupId,
-              expenseId: expenseId,
-              child: child,
+            final expenseId = state.pathParameters['eid'] ?? '';
+            return appNoTransitionPage(
+              key: state.pageKey,
+              child: ExpenseDetailShell(
+                groupId: groupId,
+                expenseId: expenseId,
+                child: ExpenseDetailBody(
+                  groupId: groupId,
+                  expenseId: expenseId,
+                ),
+              ),
             );
           },
-          routes: [
-            GoRoute(
-              path: ':eid',
-              pageBuilder: (context, state) {
-                final groupId = state.pathParameters['id'] ?? '';
-                final expenseId = state.pathParameters['eid'] ?? '';
-                return appNoTransitionPage(
-                  key: state.pageKey,
-                  child: ExpenseDetailBody(
-                    groupId: groupId,
-                    expenseId: expenseId,
-                  ),
-                );
-              },
-            ),
-          ],
         ),
       ],
     ),

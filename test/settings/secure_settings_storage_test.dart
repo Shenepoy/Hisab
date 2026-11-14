@@ -14,7 +14,7 @@ void main() {
     test('routes secret strings away from SharedPreferences', () async {
       final prefs = SharedPreferencesStorage();
       final storage = SecureSettingsStorage(
-        secretKeys: {'legacy_secret'},
+        secretKeys: {'gemini_api_key'},
         prefsStorage: prefs,
         // Use real FlutterSecureStorage with mocked platform via prefs-only
         // path when secure plugin is unavailable in unit tests: exercise
@@ -34,12 +34,12 @@ void main() {
 
     test('migrates plaintext secret prefs into secure path on init', () async {
       SharedPreferences.setMockInitialValues({
-        'legacy_secret': 'legacy-secret',
+        'gemini_api_key': 'legacy-secret',
         'theme_mode': 'system',
       });
       final prefs = SharedPreferencesStorage();
       final storage = SecureSettingsStorage(
-        secretKeys: {'legacy_secret'},
+        secretKeys: {'gemini_api_key'},
         prefsStorage: prefs,
       );
       await storage.init();

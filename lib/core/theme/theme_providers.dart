@@ -1,10 +1,11 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
-import 'package:flutter_riverpod/legacy.dart' show StateProvider;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'accent_style.dart';
+
+import 'package:safaeh/safaeh.dart';
+
 import 'experiment_styles.dart';
 import 'flex_theme_builder.dart';
 import '../debug/debug_menu.dart';
@@ -14,11 +15,28 @@ part 'theme_providers.g.dart';
 
 /// Experiment: cycle through 6 app styles (Default + 5 Material 3). In memory only.
 /// Active only when [showDebugMenuProvider] is true (local debug builds).
-final experimentStyleIndexProvider = StateProvider<int>((ref) => 0);
+class ExperimentStyleIndex extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void set(int value) => state = value;
+}
+
+final experimentStyleIndexProvider =
+    NotifierProvider<ExperimentStyleIndex, int>(ExperimentStyleIndex.new);
 
 /// When true, [MaterialApp] skips the implicit theme tween so a circular
 /// reveal can switch palettes in one frame.
-final suppressThemeLerpProvider = StateProvider<bool>((ref) => false);
+class SuppressThemeLerp extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final suppressThemeLerpProvider = NotifierProvider<SuppressThemeLerp, bool>(
+  SuppressThemeLerp.new,
+);
 
 /// Effective style index: always 0 outside local debug builds.
 final effectiveExperimentStyleIndexProvider = Provider<int>((ref) {
@@ -64,7 +82,7 @@ AppThemes appThemes(Ref ref) {
 
   // Index 0 = Default: use FlexColorScheme-based theme from settings.
   if (experimentIndex == 0) {
-    final lightTheme = withAccentStyle(
+    final lightTheme = withSafaehAccentStyle(
       FlexThemeBuilder.light(
         themeScheme: themeSchemeValue,
         themeColorValue: themeColorValue,
@@ -73,7 +91,7 @@ AppThemes appThemes(Ref ref) {
       ),
       subtleAccents: subtleAccentsValue,
     );
-    final darkTheme = withAccentStyle(
+    final darkTheme = withSafaehAccentStyle(
       FlexThemeBuilder.dark(
         themeScheme: themeSchemeValue,
         themeColorValue: themeColorValue,
@@ -93,8 +111,11 @@ AppThemes appThemes(Ref ref) {
     fontSizeScale: fontSizeScaleValue,
   );
   return AppThemes(
-    light: withAccentStyle(result.light, subtleAccents: subtleAccentsValue),
-    dark: withAccentStyle(result.dark, subtleAccents: subtleAccentsValue),
+    light: withSafaehAccentStyle(
+      result.light,
+      subtleAccents: subtleAccentsValue,
+    ),
+    dark: withSafaehAccentStyle(result.dark, subtleAccents: subtleAccentsValue),
   );
 }
 

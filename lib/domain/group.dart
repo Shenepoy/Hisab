@@ -4,7 +4,7 @@ import 'settlement_method.dart';
 /// [id] is a UUID string.
 ///
 /// When [isPersonal] is true, the group is "my expenses only": single participant,
-/// minimized UI (no People/Balance tabs and no split in expense form).
+/// minimized UI (no People/Balance tabs, no split in expense form, no invites).
 /// [budgetAmountCents] is optional and used for personal "My budget" display.
 class Group {
   final String id;
@@ -29,11 +29,15 @@ class Group {
   final int? color;
   final DateTime? archivedAt;
 
-  /// True for personal (my-expenses-only) groups with a minimal UI.
+  /// True for personal (my-expenses-only) groups; minimal UI, no invites.
   final bool isPersonal;
 
   /// Optional budget in group currency (cents); used when [isPersonal].
   final int? budgetAmountCents;
+
+  /// Currency preselected when adding an expense. Totals stay in [currencyCode].
+  /// Null means new expenses start in [currencyCode].
+  final String? defaultExpenseCurrencyCode;
 
   const Group({
     required this.id,
@@ -56,7 +60,15 @@ class Group {
     this.archivedAt,
     this.isPersonal = false,
     this.budgetAmountCents,
+    this.defaultExpenseCurrencyCode,
   });
+
+  /// Currency preselected on the add-expense form.
+  String get expenseEntryCurrencyCode {
+    final override = defaultExpenseCurrencyCode?.trim().toUpperCase();
+    if (override == null || override.length != 3) return currencyCode;
+    return override;
+  }
 
   bool get isSettlementFrozen => settlementFreezeAt != null;
   bool get isArchived => archivedAt != null;
@@ -83,6 +95,8 @@ class Group {
     bool? isPersonal,
     int? budgetAmountCents,
     bool clearBudgetAmountCents = false,
+    String? defaultExpenseCurrencyCode,
+    bool clearDefaultExpenseCurrencyCode = false,
   }) {
     return Group(
       id: id ?? this.id,
@@ -114,6 +128,9 @@ class Group {
       budgetAmountCents: clearBudgetAmountCents
           ? null
           : (budgetAmountCents ?? this.budgetAmountCents),
+      defaultExpenseCurrencyCode: clearDefaultExpenseCurrencyCode
+          ? null
+          : (defaultExpenseCurrencyCode ?? this.defaultExpenseCurrencyCode),
     );
   }
 
@@ -139,5 +156,6 @@ class Group {
     archivedAt: archivedAt,
     isPersonal: isPersonal,
     budgetAmountCents: budgetAmountCents,
+    defaultExpenseCurrencyCode: defaultExpenseCurrencyCode,
   );
 }

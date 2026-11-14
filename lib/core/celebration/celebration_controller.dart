@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings/providers/settings_framework_providers.dart';
@@ -8,17 +7,13 @@ import 'celebration_dedupe.dart';
 import 'celebration_kind.dart';
 
 /// Queues one-shot celebration requests for [CelebrationHost].
-class CelebrationController extends ChangeNotifier {
-  CelebrationRequest? _active;
+class CelebrationController extends Notifier<CelebrationRequest?> {
   final List<CelebrationRequest> _queue = [];
-
-  CelebrationRequest? get active => _active;
 
   void request(CelebrationKind kind, {String? dedupeKey}) {
     final next = CelebrationRequest(kind, dedupeKey: dedupeKey);
-    if (_active == null) {
-      _active = next;
-      notifyListeners();
+    if (state == null) {
+      state = next;
       return;
     }
     _queue.removeWhere((e) => e.kind == kind);
@@ -27,22 +22,24 @@ class CelebrationController extends ChangeNotifier {
   }
 
   void complete(CelebrationRequest request) {
-    if (_active == null) return;
-    if (_active!.kind != request.kind || _active!.at != request.at) return;
+    final active = state;
+    if (active == null) return;
+    if (active.kind != request.kind || active.at != request.at) return;
     if (_queue.isNotEmpty) {
-      _active = _queue.removeAt(0);
+      state = _queue.removeAt(0);
     } else {
-      _active = null;
+      state = null;
     }
-    notifyListeners();
   }
+
+  @override
+  CelebrationRequest? build() => null;
 }
 
-final celebrationControllerProvider = Provider<CelebrationController>((ref) {
-  final controller = CelebrationController();
-  ref.onDispose(controller.dispose);
-  return controller;
-});
+final celebrationControllerProvider =
+    NotifierProvider<CelebrationController, CelebrationRequest?>(
+      CelebrationController.new,
+    );
 
 /// Gate + optional dedupe, then enqueue a celebration.
 Future<void> fireCelebration(
@@ -58,5 +55,7 @@ Future<void> fireCelebration(
     final claimed = await CelebrationDedupe.instance.tryClaim(dedupeKey);
     if (!claimed) return;
   }
-  ref.read(celebrationControllerProvider).request(kind, dedupeKey: dedupeKey);
+  ref
+      .read(celebrationControllerProvider.notifier)
+      .request(kind, dedupeKey: dedupeKey);
 }

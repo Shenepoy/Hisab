@@ -1,76 +1,95 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/layout/constrained_content.dart';
+import '../../../core/navigation/nav_back_scope.dart';
+import '../../../core/navigation/route_paths.dart';
+import '../../../core/utils/currency_formatter.dart';
+import '../../../core/widgets/app_fab.dart';
+import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../core/widgets/user_text.dart';
 import '../domain/draft_transaction.dart';
 import '../providers/scanner_providers.dart';
-import 'draft_transaction_detail_page.dart';
+import '../services/scanner_confidence.dart';
 
 class DraftTransactionsPage extends ConsumerWidget {
-  const DraftTransactionsPage({super.key});
+  /// When set, only drafts routed to this group are shown.
+  final String? groupId;
+
+  const DraftTransactionsPage({super.key, this.groupId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final draftsAsync = ref.watch(pendingDraftsProvider);
+    final draftsAsync = groupId == null
+        ? ref.watch(pendingDraftsProvider)
+        : ref.watch(pendingDraftsForGroupProvider(groupId!));
+    final drafts = draftsAsync.asData?.value;
+    final hasHighConfidence = drafts?.any(isHighConfidenceDraft) ?? false;
+    final colorScheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('scanner_pending_title'.tr()),
-        actions: [
-          if (draftsAsync.asData?.value.isNotEmpty == true)
-            TextButton.icon(
-              onPressed: () => _confirmAll(context, ref),
-              icon: const Icon(Icons.done_all),
-              label: Text('scanner_confirm_all'.tr()),
-            ),
-        ],
-      ),
-      body: ConstrainedContent(
-        child: draftsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(
-            child: Text('error_with_details'.tr(namedArgs: {'details': '$e'})),
+    final parentPath = groupId == null || groupId!.isEmpty
+        ? RoutePaths.scanner
+        : RoutePaths.groupDetail(groupId!);
+    final currentPath = groupId == null || groupId!.isEmpty
+        ? RoutePaths.scannerPending
+        : RoutePaths.scannerPendingForGroup(groupId!);
+    return NavBackScope(
+      parentPath: parentPath,
+      currentPath: currentPath,
+      child: SafaehContentAlignedPage(
+        builder: (context, contentAreaWidth) => Scaffold(
+          appBar: SafaehContentAlignedAppBar.forContentArea(
+            context,
+            contentAreaWidth: contentAreaWidth,
+            leading: NavBackButton(parentPath: parentPath),
+            title: Text('scanner_pending_title'.tr()),
           ),
-          data: (drafts) => drafts.isEmpty
-              ? _buildEmptyState(context)
-              : _buildList(context, ref, drafts),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.check_circle_outline,
-              size: 64,
-              color: theme.colorScheme.primary.withValues(alpha: 0.4),
+          floatingActionButton: drafts?.isNotEmpty == true
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    SizedBox(
+                      height: AppFab.size,
+                      child: FloatingActionButton.extended(
+                        onPressed: hasHighConfidence
+                            ? () => _confirmAll(context, ref)
+                            : null,
+                        backgroundColor: hasHighConfidence
+                            ? null
+                            : colorScheme.surfaceContainerHighest,
+                        foregroundColor: hasHighConfidence
+                            ? null
+                            : colorScheme.onSurfaceVariant,
+                        disabledElevation: 0,
+                        icon: const Icon(Icons.done_all),
+                        label: Text('scanner_confirm_all'.tr()),
+                      ),
+                    ),
+                    // Match labeled AppFab height so this control shares the
+                    // same button baseline without adding a caption.
+                    const SizedBox(
+                      height: AppFab.labelGap + AppFab.labelLineHeight,
+                    ),
+                  ],
+                )
+              : null,
+          body: SafaehContentBand(
+            railAware: true,
+            child: AsyncValueBuilder(
+              value: draftsAsync,
+              data: (context, drafts) => drafts.isEmpty
+                  ? SafaehEmptyState(
+                      icon: Icons.check_circle_outline,
+                      title: 'scanner_no_pending'.tr(),
+                      subtitle: 'scanner_no_pending_subtitle'.tr(),
+                    )
+                  : _buildList(context, ref, drafts),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'scanner_no_pending'.tr(),
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'scanner_no_pending_subtitle'.tr(),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -82,19 +101,21 @@ class DraftTransactionsPage extends ConsumerWidget {
     List<DraftTransaction> drafts,
   ) {
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 96),
       itemCount: drafts.length,
       itemBuilder: (context, index) {
         final draft = drafts[index];
-        return _DraftCard(draft: draft);
+        return _DraftCard(draft: draft, listGroupId: groupId);
       },
     );
   }
 
   Future<void> _confirmAll(BuildContext context, WidgetRef ref) async {
     final controller = ref.read(scannerControllerProvider);
-    final drafts = ref.read(pendingDraftsProvider).asData?.value ?? [];
-    final highConfidence = drafts.where((d) => d.confidence >= 0.7).toList();
+    final drafts = groupId == null
+        ? ref.read(pendingDraftsProvider).asData?.value ?? []
+        : ref.read(pendingDraftsForGroupProvider(groupId!)).asData?.value ?? [];
+    final highConfidence = drafts.where(isHighConfidenceDraft).toList();
     if (highConfidence.isEmpty) return;
 
     final confirmed = await showConfirmSheet(
@@ -121,8 +142,9 @@ class DraftTransactionsPage extends ConsumerWidget {
 
 class _DraftCard extends ConsumerWidget {
   final DraftTransaction draft;
+  final String? listGroupId;
 
-  const _DraftCard({required this.draft});
+  const _DraftCard({required this.draft, this.listGroupId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -149,7 +171,7 @@ class _DraftCard extends ConsumerWidget {
       background: Container(
         alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsets.symmetric(horizontal: 24),
-        color: Colors.green,
+        color: colorScheme.success,
         child: const Icon(Icons.check, color: Colors.white, size: 28),
       ),
       secondaryBackground: Container(
@@ -163,10 +185,8 @@ class _DraftCard extends ConsumerWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => DraftTransactionDetailPage(draft: draft),
-              ),
+            context.push(
+              RoutePaths.scannerDraftDetail(draft.id, groupId: listGroupId),
             );
           },
           child: Padding(
@@ -179,7 +199,7 @@ class _DraftCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      UserText(
+                      SafaehUserText(
                         draft.displayTitle,
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w600,
@@ -211,12 +231,28 @@ class _DraftCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  '${isNegative ? '+' : ''}${_formatAmount(draft.amountCents.abs(), draft.currencyCode)}',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: isNegative ? Colors.green : colorScheme.onSurface,
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    SafaehLtrText(
+                      '${isNegative ? '+' : ''}${CurrencyFormatter.formatCents(draft.amountCents.abs(), draft.currencyCode)}',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: isNegative
+                            ? colorScheme.success
+                            : colorScheme.onSurface,
+                      ),
+                    ),
+                    if (draft.convertedAmountCents != null &&
+                        draft.convertedCurrencyCode != null)
+                      SafaehLtrText(
+                        '→ ${CurrencyFormatter.formatCents(draft.convertedAmountCents!.abs(), draft.convertedCurrencyCode!)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -224,12 +260,6 @@ class _DraftCard extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  String _formatAmount(int cents, String currency) {
-    final whole = cents ~/ 100;
-    final frac = cents % 100;
-    return '$currency $whole.${frac.toString().padLeft(2, '0')}';
   }
 
   String _formatDate(DateTime date) {
@@ -255,11 +285,12 @@ class _ConfidenceIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final color = confidence >= 0.7
-        ? Colors.green
+        ? cs.success
         : confidence >= 0.4
-        ? Colors.orange
-        : Colors.red;
+        ? cs.warning
+        : cs.danger;
 
     return SizedBox(
       width: 36,
@@ -275,10 +306,8 @@ class _ConfidenceIndicator extends StatelessWidget {
           ),
           Text(
             '${(confidence * 100).round()}',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              fontSize: 10,
-            ),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(fontWeight: FontWeight.w700, fontSize: 10),
           ),
         ],
       ),

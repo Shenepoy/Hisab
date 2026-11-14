@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
@@ -56,7 +56,7 @@ Future<ExpenseDateRangeSheetResult?> showExpenseDateRangeSheet(
   final isTablet = LayoutBreakpoints.isTabletOrWider(context);
   return showResponsiveSheet<ExpenseDateRangeSheetResult>(
     context: context,
-    title: isTablet ? 'expenses_date_range'.tr() : null,
+    title: 'expenses_date_range'.tr(),
     maxHeight: MediaQuery.of(context).size.height * (isTablet ? 0.85 : 0.92),
     maxWidth: isTablet ? 720 : null,
     isScrollControlled: true,
@@ -69,7 +69,8 @@ Future<ExpenseDateRangeSheetResult?> showExpenseDateRangeSheet(
             : _clampRange(initial, firstDate: first, lastDate: last),
         firstDate: first,
         lastDate: last,
-        showTitleInBody: !isTablet,
+        showTitleInBody: false,
+        showCancelAction: !isTablet,
       ),
     ),
   );
@@ -82,6 +83,7 @@ class _ExpenseDateRangeSheetBody extends StatefulWidget {
     required this.firstDate,
     required this.lastDate,
     required this.showTitleInBody,
+    required this.showCancelAction,
   });
 
   final BuildContext sheetContext;
@@ -89,6 +91,7 @@ class _ExpenseDateRangeSheetBody extends StatefulWidget {
   final DateTime firstDate;
   final DateTime lastDate;
   final bool showTitleInBody;
+  final bool showCancelAction;
 
   @override
   State<_ExpenseDateRangeSheetBody> createState() =>
@@ -352,7 +355,7 @@ class _ExpenseDateRangeSheetBodyState
         ],
       ),
       actions: [
-        if (widget.showTitleInBody)
+        if (widget.showCancelAction)
           TextButton(
             onPressed: () {
               final navigator = Navigator.of(

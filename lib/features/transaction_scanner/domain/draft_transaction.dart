@@ -1,4 +1,5 @@
 import 'field_span.dart';
+import 'transaction_intent.dart';
 
 /// Status of a draft transaction awaiting user review.
 enum DraftStatus {
@@ -19,6 +20,12 @@ class DraftTransaction {
   final String? targetGroupId;
   final int amountCents;
   final String currencyCode;
+  final int? convertedAmountCents;
+  final String? convertedCurrencyCode;
+  final double? conversionRate;
+  final int? feeAmountCents;
+  final String? feeCurrencyCode;
+  final ScannerTransactionIntent intent;
   final String? cardLastFour;
   final String? merchantName;
   final String? merchantCategory;
@@ -28,6 +35,7 @@ class DraftTransaction {
   final DateTime capturedAt;
   final double? latitude;
   final double? longitude;
+  final String? locationAddress;
   final String rawNotificationText;
   final String senderPackage;
   final String? senderTitle;
@@ -43,6 +51,12 @@ class DraftTransaction {
     this.targetGroupId,
     required this.amountCents,
     required this.currencyCode,
+    this.convertedAmountCents,
+    this.convertedCurrencyCode,
+    this.conversionRate,
+    this.feeAmountCents,
+    this.feeCurrencyCode,
+    this.intent = ScannerTransactionIntent.expense,
     this.cardLastFour,
     this.merchantName,
     this.merchantCategory,
@@ -52,6 +66,7 @@ class DraftTransaction {
     required this.capturedAt,
     this.latitude,
     this.longitude,
+    this.locationAddress,
     required this.rawNotificationText,
     required this.senderPackage,
     this.senderTitle,
@@ -71,6 +86,12 @@ class DraftTransaction {
     String? targetGroupId,
     int? amountCents,
     String? currencyCode,
+    int? convertedAmountCents,
+    String? convertedCurrencyCode,
+    double? conversionRate,
+    int? feeAmountCents,
+    String? feeCurrencyCode,
+    ScannerTransactionIntent? intent,
     String? cardLastFour,
     String? merchantName,
     String? merchantCategory,
@@ -80,6 +101,7 @@ class DraftTransaction {
     DateTime? capturedAt,
     double? latitude,
     double? longitude,
+    String? locationAddress,
     String? rawNotificationText,
     String? senderPackage,
     String? senderTitle,
@@ -95,6 +117,13 @@ class DraftTransaction {
       targetGroupId: targetGroupId ?? this.targetGroupId,
       amountCents: amountCents ?? this.amountCents,
       currencyCode: currencyCode ?? this.currencyCode,
+      convertedAmountCents: convertedAmountCents ?? this.convertedAmountCents,
+      convertedCurrencyCode:
+          convertedCurrencyCode ?? this.convertedCurrencyCode,
+      conversionRate: conversionRate ?? this.conversionRate,
+      feeAmountCents: feeAmountCents ?? this.feeAmountCents,
+      feeCurrencyCode: feeCurrencyCode ?? this.feeCurrencyCode,
+      intent: intent ?? this.intent,
       cardLastFour: cardLastFour ?? this.cardLastFour,
       merchantName: merchantName ?? this.merchantName,
       merchantCategory: merchantCategory ?? this.merchantCategory,
@@ -104,6 +133,7 @@ class DraftTransaction {
       capturedAt: capturedAt ?? this.capturedAt,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      locationAddress: locationAddress ?? this.locationAddress,
       rawNotificationText: rawNotificationText ?? this.rawNotificationText,
       senderPackage: senderPackage ?? this.senderPackage,
       senderTitle: senderTitle ?? this.senderTitle,
@@ -121,5 +151,7 @@ class DraftTransaction {
       ? merchantName!
       : senderTitle ?? senderPackage;
 
-  bool get hasLocation => latitude != null && longitude != null;
+  bool get hasLocation =>
+      (latitude != null && longitude != null) ||
+      locationAddress?.trim().isNotEmpty == true;
 }

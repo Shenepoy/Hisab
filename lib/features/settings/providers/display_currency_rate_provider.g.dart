@@ -8,20 +8,17 @@ part of 'display_currency_rate_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Currency conversion is intentionally unavailable in the offline build.
-/// Stored display-currency preferences remain intact for future overlays.
+/// Key format: "groupCurrency|displayCurrency". When displayCurrency is empty or equals groupCurrency, returns null.
 
 @ProviderFor(displayCurrencyRate)
 final displayCurrencyRateProvider = DisplayCurrencyRateFamily._();
 
-/// Currency conversion is intentionally unavailable in the offline build.
-/// Stored display-currency preferences remain intact for future overlays.
+/// Key format: "groupCurrency|displayCurrency". When displayCurrency is empty or equals groupCurrency, returns null.
 
 final class DisplayCurrencyRateProvider
     extends $FunctionalProvider<AsyncValue<double?>, double?, FutureOr<double?>>
     with $FutureModifier<double?>, $FutureProvider<double?> {
-  /// Currency conversion is intentionally unavailable in the offline build.
-  /// Stored display-currency preferences remain intact for future overlays.
+  /// Key format: "groupCurrency|displayCurrency". When displayCurrency is empty or equals groupCurrency, returns null.
   DisplayCurrencyRateProvider._({
     required DisplayCurrencyRateFamily super.from,
     required String super.argument,
@@ -66,10 +63,9 @@ final class DisplayCurrencyRateProvider
 }
 
 String _$displayCurrencyRateHash() =>
-    r'1597d4b415e035f0a502e601eb0d7fa3a45e07ad';
+    r'be29b20da41d849e46811294922f87973bf01870';
 
-/// Currency conversion is intentionally unavailable in the offline build.
-/// Stored display-currency preferences remain intact for future overlays.
+/// Key format: "groupCurrency|displayCurrency". When displayCurrency is empty or equals groupCurrency, returns null.
 
 final class DisplayCurrencyRateFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<double?>, String> {
@@ -82,8 +78,7 @@ final class DisplayCurrencyRateFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// Currency conversion is intentionally unavailable in the offline build.
-  /// Stored display-currency preferences remain intact for future overlays.
+  /// Key format: "groupCurrency|displayCurrency". When displayCurrency is empty or equals groupCurrency, returns null.
 
   DisplayCurrencyRateProvider call(String key) =>
       DisplayCurrencyRateProvider._(argument: key, from: this);

@@ -1,202 +1,161 @@
-import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
+import 'dart:async';
 
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/layout/content_aligned_fab_location.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
-import '../../../core/theme/accent_style.dart';
-import '../../../core/widgets/app_fab.dart';
+import '../../../core/navigation/route_paths.dart';
 import '../../../core/widgets/sheet_helpers.dart';
-import '../../../core/widgets/user_text.dart';
-import '../../groups/providers/groups_provider.dart';
 import '../domain/sender_rule.dart';
 import '../providers/scanner_providers.dart';
-import '../widgets/scanner_group_picker.dart';
-import 'scanner_history_page.dart';
+import '../services/sender_word_filters.dart';
+import '../utils/default_scanner_filters.dart';
+import '../utils/suggested_apps.dart';
+import '../widgets/scanner_empty_state.dart';
+import '../widgets/scanner_rule_list_scaffold.dart';
 
 const _uuid = Uuid();
 
+/// Whitelisted senders. Tapping a sender opens its detail page where the
+/// destination, default intent, filters, and templates live.
 class SenderRulesPage extends ConsumerWidget {
   const SenderRulesPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rulesAsync = ref.watch(senderRulesProvider);
-
-    return LayoutBuilder(
-      builder: (context, layoutConstraints) {
-        return Scaffold(
-          floatingActionButtonLocation: ContentAlignedFabLocation.of(
-            context,
-            contentAreaWidth: layoutConstraints.maxWidth,
-          ),
-          appBar: AppBar(title: Text('scanner_senders_title'.tr())),
-          body: ConstrainedContent(
-            child: rulesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Text(
-                  'error_with_details'.tr(namedArgs: {'details': '$e'}),
-                ),
-              ),
-              data: (rules) => rules.isEmpty
-                  ? _buildEmptyState(context)
-                  : _buildList(context, ref, rules),
-            ),
-          ),
-          floatingActionButton: AppFab(
-            icon: Icons.add,
-            onPressed: () => _showAddDialog(context, ref),
-          ),
-        );
-      },
+    return ScannerRuleListScaffold<SenderRule>(
+      title: 'scanner_senders_title'.tr(),
+      parentPath: RoutePaths.scanner,
+      currentPath: RoutePaths.scannerSenders,
+      items: ref.watch(senderRulesProvider),
+      emptyState: ScannerEmptyState(
+        icon: Icons.app_shortcut,
+        title: 'scanner_no_senders'.tr(),
+        subtitle: 'scanner_no_senders_subtitle'.tr(),
+        actionLabel: 'scanner_add_sender'.tr(),
+        onAction: () => showAddSenderSheet(context, ref),
+      ),
+      onAdd: () => showAddSenderSheet(context, ref),
+      itemBuilder: (context, rule) => _SenderRuleTile(rule: rule),
     );
   }
+}
 
-  Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.app_shortcut,
-              size: 64,
-              color: theme.colorScheme.primary.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'scanner_no_senders'.tr(),
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'scanner_no_senders_subtitle'.tr(),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+/// Replaces an existing sender rule row and pushes the whitelist to the
+/// native listener.
+Future<void> saveSenderRule(WidgetRef ref, SenderRule rule) async {
+  await ref.read(scannerRepositoryProvider).updateSenderRule(rule);
+  refreshSenderRules(ref);
+}
+
+void refreshSenderRules(WidgetRef ref) {
+  ref.read(scannerControllerProvider).syncSendersToNative();
+}
+
+Future<void> showAddSenderSheet(BuildContext context, WidgetRef ref) async {
+  final packageController = TextEditingController();
+  final labelController = TextEditingController();
+  final isTablet = LayoutBreakpoints.isTabletOrWider(context);
+
+  final saved = await showResponsiveSheet<bool>(
+    context: context,
+    title: 'scanner_add_sender'.tr(),
+    maxHeight: MediaQuery.of(context).size.height * 0.6,
+    isScrollControlled: true,
+    centerInFullViewport: false,
+    child: Builder(
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return buildSheetShell(
+          ctx,
+          title: 'scanner_add_sender'.tr(),
+          showTitleInBody: false,
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: DecoratedBox(
+              decoration: SafaehAccentSurfaces.flatPanel(cs),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: packageController,
+                      decoration: InputDecoration(
+                        labelText: 'scanner_package_name'.tr(),
+                        hintText: 'scanner_hint_package_example'.tr(),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      autofocus: true,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: labelController,
+                      decoration: InputDecoration(
+                        labelText: 'scanner_sender_label'.tr(),
+                        hintText: 'scanner_hint_sender_label'.tr(),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              textAlign: TextAlign.center,
+            ),
+          ),
+          actions: [
+            if (!isTablet)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text('cancel'.tr()),
+              ),
+            FilledButton(
+              onPressed: () {
+                if (packageController.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: Text('scanner_add'.tr()),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildList(
-    BuildContext context,
-    WidgetRef ref,
-    List<SenderRule> rules,
-  ) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: rules.length,
-      itemBuilder: (context, index) {
-        final rule = rules[index];
-        return _SenderRuleTile(rule: rule);
+        );
       },
+    ),
+  );
+
+  final pkg = packageController.text.trim();
+  final label = labelController.text.trim();
+  packageController.dispose();
+  labelController.dispose();
+  if (saved != true || pkg.isEmpty) return;
+
+  final repo = ref.read(scannerRepositoryProvider);
+  final now = DateTime.now();
+  await repo.upsertSenderRule(
+    SenderRule(
+      id: _uuid.v4(),
+      packageName: pkg,
+      senderLabel: label.isEmpty ? null : label,
+      createdAt: now,
+    ),
+  );
+  if (isMessagingScannerPackage(pkg)) {
+    await replacePlainWordFilters(
+      repo: repo,
+      packageName: pkg,
+      allowWords: const {},
+      blockWords: defaultScannerBlockWords.toSet(),
+      now: now,
     );
   }
-
-  void _showAddDialog(BuildContext context, WidgetRef ref) {
-    final packageController = TextEditingController();
-    final labelController = TextEditingController();
-    final isTablet = LayoutBreakpoints.isTabletOrWider(context);
-
-    showResponsiveSheet<void>(
-      context: context,
-      title: isTablet ? 'scanner_add_sender'.tr() : null,
-      maxHeight: MediaQuery.of(context).size.height * 0.6,
-      isScrollControlled: true,
-      centerInFullViewport: false,
-      child: Builder(
-        builder: (ctx) {
-          final cs = Theme.of(ctx).colorScheme;
-          return buildSheetShell(
-            ctx,
-            title: 'scanner_add_sender'.tr(),
-            showTitleInBody: !isTablet,
-            body: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: DecoratedBox(
-                decoration: AccentSurfaces.flatPanel(cs),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: packageController,
-                        decoration: InputDecoration(
-                          labelText: 'scanner_package_name'.tr(),
-                          hintText: 'scanner_hint_package_example'.tr(),
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        autofocus: true,
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: labelController,
-                        decoration: InputDecoration(
-                          labelText: 'scanner_sender_label'.tr(),
-                          hintText: 'scanner_hint_sender_label'.tr(),
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            actions: [
-              if (!isTablet)
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('cancel'.tr()),
-                ),
-              FilledButton(
-                onPressed: () {
-                  final pkg = packageController.text.trim();
-                  if (pkg.isEmpty) return;
-                  final rule = SenderRule(
-                    id: _uuid.v4(),
-                    packageName: pkg,
-                    senderLabel: labelController.text.trim().isEmpty
-                        ? null
-                        : labelController.text.trim(),
-                    createdAt: DateTime.now(),
-                  );
-                  ref
-                      .read(scannerRepositoryProvider)
-                      .upsertSenderRule(rule)
-                      .then((_) {
-                        ref.invalidate(senderRulesProvider);
-                        ref
-                            .read(scannerControllerProvider)
-                            .syncSendersToNative();
-                      });
-                  Navigator.pop(ctx);
-                },
-                child: Text('scanner_add'.tr()),
-              ),
-            ],
-          );
-        },
-      ),
-    ).whenComplete(() {
-      Future<void>.delayed(const Duration(milliseconds: 300), () {
-        packageController.dispose();
-        labelController.dispose();
-      });
-    });
+  refreshSenderRules(ref);
+  if (context.mounted) {
+    unawaited(context.push(RoutePaths.scannerSenderDetail(pkg)));
   }
 }
 
@@ -208,128 +167,68 @@ class _SenderRuleTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final details = <String>[
+      rule.packageName,
+      '${rule.matchCount} ${'scanner_matches'.tr()}',
+      if (rule.filterMode == SenderFilterMode.allowWords)
+        'scanner_filter_mode_allow_words'.tr(),
+    ];
     return ListTile(
-      leading: CircleAvatar(
+      leading: SafaehGlyphAvatar(
+        icon: Icons.app_shortcut,
         backgroundColor: rule.enabled
             ? theme.colorScheme.primaryContainer
             : theme.colorScheme.surfaceContainerHighest,
-        child: Icon(
-          Icons.app_shortcut,
-          color: rule.enabled
-              ? theme.colorScheme.onPrimaryContainer
-              : theme.colorScheme.onSurfaceVariant,
-        ),
+        foregroundColor: rule.enabled
+            ? theme.colorScheme.onPrimaryContainer
+            : theme.colorScheme.onSurfaceVariant,
       ),
-      title: UserText(rule.displayName),
+      title: SafaehUserText(rule.displayName),
       subtitle: Text(
-        '${rule.packageName}  •  ${rule.matchCount} ${'scanner_matches'.tr()}',
+        details.join('  •  '),
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
-      trailing: Switch.adaptive(
-        value: rule.enabled,
-        onChanged: (v) {
-          final updated = rule.copyWith(enabled: v);
-          ref.read(scannerRepositoryProvider).upsertSenderRule(updated).then((
-            _,
-          ) {
-            ref.invalidate(senderRulesProvider);
-            ref.read(scannerControllerProvider).syncSendersToNative();
-          });
-        },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Switch.adaptive(
+            value: rule.enabled,
+            onChanged: (v) async {
+              await ref
+                  .read(scannerRepositoryProvider)
+                  .updateSenderRule(rule.copyWith(enabled: v));
+              refreshSenderRules(ref);
+            },
+          ),
+          const Icon(Icons.chevron_right),
+        ],
       ),
-      onTap: () => _showActions(context, ref),
-      onLongPress: () => _confirmDelete(context, ref),
+      onTap: () =>
+          context.push(RoutePaths.scannerSenderDetail(rule.packageName)),
+      onLongPress: () => confirmDeleteSender(context, ref, rule),
     );
   }
+}
 
-  void _showActions(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.history),
-                title: Text('scanner_history_title'.tr()),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          ScannerHistoryPage(packageName: rule.packageName),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.group_outlined),
-                title: Text('scanner_sender_destination'.tr()),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickGroup(context, ref);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: Text('delete'.tr()),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDelete(context, ref);
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _pickGroup(BuildContext context, WidgetRef ref) {
-    final groups = ref.read(groupsProvider).asData?.value ?? [];
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: ScannerGroupPicker(
-              groups: groups,
-              selectedId: rule.targetGroupId,
-              onSelected: (id) {
-                ref
-                    .read(scannerRepositoryProvider)
-                    .upsertSenderRule(rule.copyWith(targetGroupId: id))
-                    .then((_) {
-                      ref.invalidate(senderRulesProvider);
-                    });
-                Navigator.pop(ctx);
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _confirmDelete(BuildContext context, WidgetRef ref) {
-    showConfirmSheet(
-      context,
-      title: 'scanner_delete_sender'.tr(),
-      content: rule.displayName,
-      confirmLabel: 'delete'.tr(),
-      isDestructive: true,
-      centerInFullViewport: false,
-    ).then((confirmed) {
-      if (confirmed == true) {
-        ref.read(scannerRepositoryProvider).deleteSenderRule(rule.id).then((_) {
-          ref.invalidate(senderRulesProvider);
-          ref.read(scannerControllerProvider).syncSendersToNative();
-        });
-      }
-    });
-  }
+Future<bool> confirmDeleteSender(
+  BuildContext context,
+  WidgetRef ref,
+  SenderRule rule,
+) async {
+  final confirmed = await showConfirmSheet(
+    context,
+    title: 'scanner_delete_sender'.tr(),
+    content: rule.displayName,
+    confirmLabel: 'delete'.tr(),
+    isDestructive: true,
+    centerInFullViewport: false,
+  );
+  if (confirmed != true) return false;
+  await ref.read(scannerRepositoryProvider).deleteSenderRule(rule.id);
+  refreshSenderRules(ref);
+  return true;
 }

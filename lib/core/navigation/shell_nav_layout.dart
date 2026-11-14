@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:safaeh/safaeh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,7 +6,8 @@ import '../layout/layout_breakpoints.dart';
 
 /// Live reserved width of the permanent shell sidenav (0 / compact / full).
 ///
-/// Updated by [MainScaffold]; read by sheet centering so dialogs track collapse.
+/// Updated by [MainScaffold] for content layout. Floating sheets center in the
+/// full viewport and do not consume this value.
 class ShellNavLayout {
   ShellNavLayout._();
 

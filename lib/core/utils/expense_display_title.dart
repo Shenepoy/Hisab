@@ -2,8 +2,10 @@ import 'package:easy_localization/easy_localization.dart';
 
 import '../../domain/domain.dart';
 
-typedef ExpenseTitleTranslate =
-    String Function(String key, {Map<String, String>? namedArgs});
+typedef ExpenseTitleTranslate = String Function(
+  String key, {
+  Map<String, String>? namedArgs,
+});
 
 String _defaultTranslate(String key, {Map<String, String>? namedArgs}) =>
     key.tr(namedArgs: namedArgs);
@@ -12,7 +14,7 @@ String _defaultTranslate(String key, {Map<String, String>? namedArgs}) =>
 ///
 /// Transfers rebuild from payer/payee names so the UI follows the current
 /// locale instead of the language used when the row was saved. The stored
-/// [Expense.title] remains a human string for local activity views.
+/// [Expense.title] remains a human string for push/activity feeds.
 String expenseDisplayTitle(
   Expense expense, {
   String? fromName,

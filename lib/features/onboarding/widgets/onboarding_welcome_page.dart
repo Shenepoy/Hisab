@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:safaeh/safaeh.dart';
 
 import '../../../core/build_env.dart';
 import '../../../core/motion/app_motion.dart';
+import '../../../core/platform/network_image_decode.dart';
 import '../../../core/platform/ui_perf.dart';
-import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../core/widgets/test_build_marker.dart';
 import 'onboarding_ambient.dart';
@@ -136,14 +137,19 @@ class _OnboardingWelcomePageState extends State<OnboardingWelcomePage>
   Widget _buildHeroCard(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final subtle = context.subtleAccents;
+    final subtle = context.safaehSubtleAccents;
+    final decode = NetworkImageDecode.cacheSize(
+      context,
+      logicalWidth: heroLogoSize,
+      logicalHeight: heroLogoSize,
+    );
     const logoRadius = 20.0;
     return Padding(
       padding: const EdgeInsets.only(bottom: ThemeConfig.spacingS),
       child: Material(
         color: onboardingOpaqueFill(
           colorScheme,
-          AccentSurfaces.emphasizedFill(colorScheme, subtle: subtle),
+          SafaehAccentSurfaces.emphasizedFill(colorScheme, subtle: subtle),
         ),
         borderRadius: BorderRadius.circular(22),
         clipBehavior: Clip.antiAlias,
@@ -151,7 +157,7 @@ class _OnboardingWelcomePageState extends State<OnboardingWelcomePage>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
-              color: AccentSurfaces.emphasizedBorder(
+              color: SafaehAccentSurfaces.emphasizedBorder(
                 colorScheme,
                 subtle: subtle,
               ).withValues(alpha: 0.55),
@@ -172,6 +178,8 @@ class _OnboardingWelcomePageState extends State<OnboardingWelcomePage>
                         width: heroLogoSize,
                         height: heroLogoSize,
                         fit: BoxFit.cover,
+                        cacheWidth: decode.width,
+                        cacheHeight: decode.height,
                         errorBuilder: (_, error, stackTrace) => Container(
                           width: heroLogoSize,
                           height: heroLogoSize,

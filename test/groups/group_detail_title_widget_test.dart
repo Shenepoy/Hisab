@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -63,8 +63,7 @@ void main() {
     await _pumpGroupDetail(
       tester,
       size: const Size(1200, 800),
-      groupName:
-          'This is a very long group name that should never overlap toolbar icons',
+      groupName: 'This is a very long group name that should never overlap toolbar icons',
     );
 
     final titleRect = tester.getRect(
@@ -126,18 +125,14 @@ Future<void> _pumpGroupDetail(
     ProviderScope(
       overrides: [
         futureGroupProvider(groupId).overrideWithValue(AsyncValue.data(group)),
-        expensesByGroupProvider(
-          groupId,
-        ).overrideWithValue(const AsyncValue.data(<Expense>[])),
-        participantsByGroupProvider(
-          groupId,
-        ).overrideWithValue(AsyncValue.data(participants)),
-        tagsByGroupProvider(
-          groupId,
-        ).overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
-        myMemberInGroupProvider(
-          groupId,
-        ).overrideWithValue(const AsyncValue.data(null)),
+        expensesByGroupProvider(groupId)
+            .overrideWithValue(const AsyncValue.data(<Expense>[])),
+        participantsByGroupProvider(groupId)
+            .overrideWithValue(AsyncValue.data(participants)),
+        tagsByGroupProvider(groupId)
+            .overrideWithValue(const AsyncValue.data(<ExpenseTag>[])),
+        myMemberInGroupProvider(groupId)
+            .overrideWithValue(const AsyncValue.data(null)),
       ],
       child: EasyLocalization(
         path: 'assets/translations',

@@ -1,9 +1,11 @@
 import '../domain/draft_transaction.dart';
 import '../domain/field_span.dart';
 import '../domain/scanner_category_rule.dart';
+import '../domain/scanner_filter_rule.dart';
 import '../domain/scanner_notification_log.dart';
 import '../domain/scanner_pattern.dart';
 import '../domain/sender_rule.dart';
+import '../domain/transaction_intent.dart';
 
 DateTime scannerParseDateTime(dynamic v) {
   if (v == null) return DateTime.now();
@@ -21,9 +23,17 @@ bool scannerParseBool(dynamic v) {
 DraftTransaction draftTransactionFromRow(Map<String, dynamic> row) {
   return DraftTransaction(
     id: row['id'] as String,
-    targetGroupId: row['personal_group_id'] as String?,
+    targetGroupId:
+        (row['target_group_id'] as String?) ??
+        (row['personal_group_id'] as String?),
     amountCents: (row['amount_cents'] as num).toInt(),
     currencyCode: row['currency_code'] as String,
+    convertedAmountCents: (row['converted_amount_cents'] as num?)?.toInt(),
+    convertedCurrencyCode: row['converted_currency_code'] as String?,
+    conversionRate: (row['conversion_rate'] as num?)?.toDouble(),
+    feeAmountCents: (row['fee_amount_cents'] as num?)?.toInt(),
+    feeCurrencyCode: row['fee_currency_code'] as String?,
+    intent: ScannerTransactionIntent.fromStorage(row['intent'] as String?),
     cardLastFour: row['card_last_four'] as String?,
     merchantName: row['merchant_name'] as String?,
     merchantCategory: row['merchant_category'] as String?,
@@ -33,6 +43,7 @@ DraftTransaction draftTransactionFromRow(Map<String, dynamic> row) {
     capturedAt: scannerParseDateTime(row['captured_at']),
     latitude: (row['latitude'] as num?)?.toDouble(),
     longitude: (row['longitude'] as num?)?.toDouble(),
+    locationAddress: row['location_address'] as String?,
     rawNotificationText: row['raw_notification_text'] as String,
     senderPackage: row['sender_package'] as String,
     senderTitle: row['sender_title'] as String?,
@@ -52,6 +63,27 @@ SenderRule senderRuleFromRow(Map<String, dynamic> row) {
     senderLabel: row['sender_label'] as String?,
     senderNumber: row['sender_number'] as String?,
     targetGroupId: row['target_group_id'] as String?,
+    defaultIntent: row['default_intent'] == null
+        ? null
+        : ScannerTransactionIntent.fromStorage(
+            row['default_intent'] as String?,
+            fallback: ScannerTransactionIntent.auto,
+          ),
+    filterMode: SenderFilterMode.fromStorage(row['filter_mode'] as String?),
+    notes: row['notes'] as String?,
+    enabled: scannerParseBool(row['enabled']),
+    matchCount: (row['match_count'] as num?)?.toInt() ?? 0,
+    createdAt: scannerParseDateTime(row['created_at']),
+  );
+}
+
+ScannerFilterRule scannerFilterRuleFromRow(Map<String, dynamic> row) {
+  return ScannerFilterRule(
+    id: row['id'] as String,
+    senderPackage: row['sender_package'] as String,
+    word: row['word'] as String?,
+    kind: ScannerFilterKind.fromStorage(row['kind'] as String?),
+    isRegex: scannerParseBool(row['is_regex']),
     enabled: scannerParseBool(row['enabled']),
     matchCount: (row['match_count'] as num?)?.toInt() ?? 0,
     createdAt: scannerParseDateTime(row['created_at']),
@@ -69,6 +101,11 @@ ScannerPattern scannerPatternFromRow(Map<String, dynamic> row) {
     merchantRegex: row['merchant_regex'] as String?,
     dateRegex: row['date_regex'] as String?,
     dateFormat: row['date_format'] as String?,
+    sampleText: row['sample_text'] as String?,
+    intent: ScannerTransactionIntent.fromStorage(
+      row['intent'] as String?,
+      fallback: ScannerTransactionIntent.auto,
+    ),
     isBuiltIn: scannerParseBool(row['is_built_in']),
     enabled: scannerParseBool(row['enabled']),
     successCount: (row['success_count'] as num?)?.toInt() ?? 0,
@@ -101,8 +138,16 @@ ScannerNotificationLog notificationLogFromRow(Map<String, dynamic> row) {
     reason: row['reason'] as String?,
     amountCents: (row['amount_cents'] as num?)?.toInt(),
     currencyCode: row['currency_code'] as String?,
+    convertedAmountCents: (row['converted_amount_cents'] as num?)?.toInt(),
+    convertedCurrencyCode: row['converted_currency_code'] as String?,
+    conversionRate: (row['conversion_rate'] as num?)?.toDouble(),
+    feeAmountCents: (row['fee_amount_cents'] as num?)?.toInt(),
+    feeCurrencyCode: row['fee_currency_code'] as String?,
     merchantName: row['merchant_name'] as String?,
     placeName: row['place_name'] as String?,
+    latitude: (row['latitude'] as num?)?.toDouble(),
+    longitude: (row['longitude'] as num?)?.toDouble(),
+    locationAddress: row['location_address'] as String?,
     draftId: row['draft_id'] as String?,
     createdExpenseId: row['created_expense_id'] as String?,
     targetGroupId: row['target_group_id'] as String?,

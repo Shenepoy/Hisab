@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,6 +77,15 @@ class AppFab extends ConsumerStatefulWidget {
   static const double size = 56;
   static const double iconSize = 28;
 
+  /// Gap between the 56dp button and a caption under it.
+  static const double labelGap = 6;
+
+  /// Reserved caption line so labeled FABs share one scaffold slot.
+  static const double labelLineHeight = 16;
+
+  /// Total height when [label] is set: button + [labelGap] + [labelLineHeight].
+  static const double labeledHeight = size + labelGap + labelLineHeight;
+
   /// Occasional idle plant blooms (uses [Timer]). Off in widget tests by default
   /// via test `setUp` so pending timers do not fail [testWidgets].
   @visibleForTesting
@@ -90,10 +99,92 @@ class _AppFabState extends ConsumerState<AppFab> with TickerProviderStateMixin {
   static const Duration _pressInDuration = Duration(milliseconds: 90);
   static const Duration _releaseDuration = Duration(milliseconds: 320);
   static const Duration _releaseReducedDuration = Duration(milliseconds: 160);
-  static const Duration _wiggleDuration = Duration(milliseconds: 1500);
+  static const Duration _wiggleDuration = Duration(milliseconds: 900);
   static const Duration _leafDuration = Duration(milliseconds: 720);
 
-  /// ~0.45s grow + ~5s windy stay + ~0.55s leave.
+  // One readable gesture: anticipate, sweep once, then settle at rest.
+  // TweenSequence keeps the endpoints exact, avoiding the repeated oscillation
+  // and abrupt final snap produced by a decaying sine wave.
+  static final Animatable<double> _idleTurn = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 0,
+        end: -4 * math.pi / 180,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 16,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: -4 * math.pi / 180,
+        end: 7 * math.pi / 180,
+      ).chain(CurveTween(curve: Curves.easeInOutCubic)),
+      weight: 38,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 7 * math.pi / 180,
+        end: -2 * math.pi / 180,
+      ).chain(CurveTween(curve: Curves.easeInOutCubic)),
+      weight: 28,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: -2 * math.pi / 180,
+        end: 0,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 18,
+    ),
+  ]);
+
+  static final Animatable<double> _idleScale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 1,
+        end: 0.97,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 16,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 0.97,
+        end: 1.06,
+      ).chain(CurveTween(curve: Curves.easeOutBack)),
+      weight: 38,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 1.06,
+        end: 1,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 46,
+    ),
+  ]);
+
+  static final Animatable<double> _idleLift = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 0,
+        end: 1,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 16,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 1,
+        end: -2.5,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 38,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: -2.5,
+        end: 0,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 46,
+    ),
+  ]);
+
+  /// ~0.45s grow + ~4s windy stay + ~1.5s petal drift.
   static const Duration _bloomDuration = Duration(milliseconds: 6000);
 
   /// Shorter cycle in the debug FAB playground.
@@ -215,7 +306,9 @@ class _AppFabState extends ConsumerState<AppFab> with TickerProviderStateMixin {
     _leaves = const [];
     _plantKind = null;
     _bloomBouquet = false;
-    _wiggleStarted = false;
+    // Do not replay the mount gesture if the setting/provider briefly toggles.
+    // A FAB state gets at most one intro; a state that mounted with motion off
+    // still has `_wiggleStarted == false` and may play once when enabled.
     _releaseAmbientSlot();
   }
 
@@ -394,9 +487,17 @@ class _AppFabState extends ConsumerState<AppFab> with TickerProviderStateMixin {
 
   double _iconWiggleRadians() {
     if (!_extras || _wiggleController.isDismissed) return 0;
-    final t = _wiggleController.value;
-    final envelope = (1.0 - t) * (1.0 - t);
-    return math.sin(t * math.pi * 2 * 2.5) * envelope * (12 * math.pi / 180);
+    return _idleTurn.transform(_wiggleController.value);
+  }
+
+  double _iconIdleScale() {
+    if (!_extras || _wiggleController.isDismissed) return 1;
+    return _idleScale.transform(_wiggleController.value);
+  }
+
+  double _iconIdleLift() {
+    if (!_extras || _wiggleController.isDismissed) return 0;
+    return _idleLift.transform(_wiggleController.value);
   }
 
   double _iconPressScale() {
@@ -511,14 +612,17 @@ class _AppFabState extends ConsumerState<AppFab> with TickerProviderStateMixin {
                           width: AppFab.size,
                           height: AppFab.size,
                           child: Center(
-                            child: Transform.rotate(
-                              angle: _iconWiggleRadians(),
-                              child: Transform.scale(
-                                scale: _iconPressScale(),
-                                child: Icon(
-                                  widget.icon,
-                                  color: fg,
-                                  size: AppFab.iconSize,
+                            child: Transform.translate(
+                              offset: Offset(0, _iconIdleLift()),
+                              child: Transform.rotate(
+                                angle: _iconWiggleRadians(),
+                                child: Transform.scale(
+                                  scale: _iconIdleScale() * _iconPressScale(),
+                                  child: Icon(
+                                    widget.icon,
+                                    color: fg,
+                                    size: AppFab.iconSize,
+                                  ),
                                 ),
                               ),
                             ),
@@ -545,17 +649,34 @@ class _AppFabState extends ConsumerState<AppFab> with TickerProviderStateMixin {
     final label = widget.label;
     if (label == null) return button;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        button,
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurface),
-        ),
-      ],
+    // Keep the scaffold slot equal to the circular button so captions of
+    // different lengths (Add Expense vs Add Participant) do not shift it.
+    return SizedBox(
+      width: AppFab.size,
+      height: AppFab.labeledHeight,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.topCenter,
+        children: [
+          button,
+          Positioned(
+            top: AppFab.size + AppFab.labelGap,
+            left: -72,
+            right: -72,
+            height: AppFab.labelLineHeight,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.visible,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

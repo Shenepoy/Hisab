@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:hisab/core/utils/currency_formatter.dart';
-import 'package:hisab/core/widgets/amount_text.dart';
+import 'package:safaeh/safaeh.dart';
 import 'package:hisab/core/widgets/amount_with_secondary_display.dart';
 import 'package:hisab/features/groups/widgets/expense_summary_card.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
@@ -76,11 +76,11 @@ void main() {
 
       final amountFinder = find.descendant(
         of: find.byType(ExpenseSummaryCard),
-        matching: find.byType(AmountText),
+        matching: find.byType(SafaehLtrText),
       );
       expect(amountFinder, findsOneWidget);
 
-      final amountText = tester.widget<AmountText>(amountFinder);
+      final amountText = tester.widget<SafaehLtrText>(amountFinder);
       expect(amountText.data, formatted);
       expect(amountText.maxLines, 1);
       expect(amountText.softWrap, isFalse);
@@ -164,7 +164,7 @@ void main() {
 
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(
-          of: find.byType(AmountText),
+          of: find.byType(SafaehLtrText),
           matching: find.byType(RichText),
         ),
       );

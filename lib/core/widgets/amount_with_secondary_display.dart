@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../utils/currency_formatter.dart';
 import '../utils/currency_helpers.dart';
 import '../settings/providers/settings_framework_providers.dart';
 import '../../features/settings/providers/display_currency_rate_provider.dart';
-import 'amount_text.dart';
 
 /// Shows a primary amount in [groupCurrencyCode] and, when [displayCurrency] is set and rate is available,
 /// a smaller secondary line "(X displayCurrency)".
@@ -27,13 +28,13 @@ class AmountWithSecondaryDisplay extends ConsumerWidget {
   /// When true and secondary is shown, primary and secondary are in one row (e.g. "XXX EUR  (YYY USD)").
   final bool secondaryOnSameRow;
 
-  /// Forwarded to the primary [AmountText] (e.g. false inside [FittedBox]).
+  /// Forwarded to the primary [SafaehLtrText] (e.g. false inside [FittedBox]).
   final bool? softWrap;
 
-  /// Forwarded to the primary [AmountText].
+  /// Forwarded to the primary [SafaehLtrText].
   final int? maxLines;
 
-  /// Forwarded to the primary [AmountText].
+  /// Forwarded to the primary [SafaehLtrText].
   final TextOverflow? overflow;
 
   const AmountWithSecondaryDisplay({
@@ -115,7 +116,7 @@ class AmountWithSecondaryDisplay extends ConsumerWidget {
       amountCents,
       groupCurrencyCode,
     );
-    final primaryWidget = AmountText(
+    final primaryWidget = SafaehLtrText(
       isNegative ? '- $primaryFormatted' : primaryFormatted,
       style: primaryStyle,
       softWrap: softWrap,
@@ -147,7 +148,7 @@ class AmountWithSecondaryDisplay extends ConsumerWidget {
     final secondaryText = isNegative
         ? '(- $displayFormatted)'
         : '($displayFormatted)';
-    final secondaryWidget = AmountText(
+    final secondaryWidget = SafaehLtrText(
       secondaryText,
       style:
           secondaryStyle?.copyWith(height: 1.0) ??
@@ -231,7 +232,7 @@ class SecondaryAmountLine extends ConsumerWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.only(top: 2),
-        child: AmountText(secondaryText, style: style),
+        child: SafaehLtrText(secondaryText, style: style),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+
 import '../../../core/navigation/app_page.dart';
 import '../../../core/navigation/route_paths.dart';
 import 'pages/onboarding_page.dart';
@@ -28,6 +29,13 @@ List<RouteBase> getOnboardingRoutes() {
       pageBuilder: (context, state) => appNoTransitionPage(
         key: state.pageKey,
         child: const OnboardingPage(initialPage: 2),
+      ),
+    ),
+    GoRoute(
+      path: RoutePaths.onboardingConnect,
+      pageBuilder: (context, state) => appNoTransitionPage(
+        key: state.pageKey,
+        child: const OnboardingPage(initialPage: 3),
       ),
     ),
   ];

@@ -1,11 +1,10 @@
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../layout/content_aligned_app_bar.dart';
-import '../layout/constrained_content.dart';
 import '../navigation/route_paths.dart';
 import 'error_content.dart';
 
@@ -83,7 +82,8 @@ class _MissingRoutePageState extends State<MissingRoutePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         return Scaffold(
-          appBar: ContentAlignedAppBar(
+          appBar: SafaehContentAlignedAppBar.forContentArea(
+            context,
             contentAreaWidth: constraints.maxWidth,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back),
@@ -91,7 +91,7 @@ class _MissingRoutePageState extends State<MissingRoutePage> {
             ),
             title: Text(widget.titleKey.tr()),
           ),
-          body: ConstrainedContent(child: _buildContent()),
+          body: SafaehContentBand(railAware: true, child: _buildContent()),
         );
       },
     );

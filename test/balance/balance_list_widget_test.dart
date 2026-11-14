@@ -1,14 +1,16 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/balance/providers/balance_provider.dart';
 import 'package:hisab/features/balance/widgets/balance_list.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/widgets/settlement_method_picker.dart';
+
 import '../widget_test_helpers.dart';
 
 void main() {
@@ -86,13 +88,14 @@ void main() {
     WidgetTester tester, {
     AsyncValue<GroupMember?>? myMemberOverride,
     AsyncValue<GroupRole?>? myRoleOverride,
+    bool localOnly = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          groupBalanceProvider(
-            groupId,
-          ).overrideWithValue(AsyncValue.data(fakeResult)),
+          effectiveLocalOnlyProvider.overrideWith((ref) => localOnly),
+          groupBalanceProvider(groupId)
+              .overrideWithValue(AsyncValue.data(fakeResult)),
           myMemberInGroupProvider(
             groupId,
           ).overrideWithValue(myMemberOverride ?? const AsyncValue.data(null)),
@@ -758,4 +761,25 @@ void main() {
     final btn = tester.widget<IconButton>(paymentButton.first);
     expect(btn.onPressed, isNull);
   });
+
+  testWidgets(
+    'offline-only owner can record a settlement without a group_members row',
+    (tester) async {
+      await pumpBalanceList(
+        tester,
+        localOnly: true,
+        myMemberOverride: const AsyncValue.data(null),
+        myRoleOverride: const AsyncValue.data(null),
+      );
+      await tester.pumpAndSettle();
+
+      final paymentButton = find.ancestor(
+        of: find.byIcon(Icons.payments_outlined),
+        matching: find.byType(IconButton),
+      );
+      expect(paymentButton.evaluate().isNotEmpty, isTrue);
+      final btn = tester.widget<IconButton>(paymentButton.first);
+      expect(btn.onPressed, isNotNull);
+    },
+  );
 }

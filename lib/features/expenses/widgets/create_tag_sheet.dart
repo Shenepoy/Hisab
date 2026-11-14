@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/layout/layout_breakpoints.dart';
@@ -107,7 +107,6 @@ class _CreateTagSheetContentState extends State<CreateTagSheetContent> {
   Widget build(BuildContext context) {
     final ctx = widget.sheetContext;
     return TagEditorSheetShell(
-      title: 'create_new_tag'.tr(),
       nameField: TextField(
         controller: _nameController,
         decoration: InputDecoration(

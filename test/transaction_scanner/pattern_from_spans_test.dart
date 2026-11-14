@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab/features/transaction_scanner/domain/field_span.dart';
 import 'package:hisab/features/transaction_scanner/services/pattern_from_spans.dart';
 import 'package:hisab/features/transaction_scanner/services/transaction_parser.dart';
+import 'package:hisab/features/transaction_scanner/domain/transaction_intent.dart';
 
 void main() {
   test('builds a pattern that re-parses the sample amount', () {
@@ -26,6 +27,7 @@ void main() {
     );
     expect(again.amountCents, 4250);
     expect(again.matchedPatternId, 'taught-1');
+    expect(again.intent, ScannerTransactionIntent.expense);
   });
 
   test('taught pattern matches a different amount than the sample', () {

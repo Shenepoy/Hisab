@@ -10,5 +10,6 @@ class MainActivity : FlutterActivity() {
         ReceiptOcrBridge.register(flutterEngine, applicationContext)
         GalleryThumbBridge.register(flutterEngine, applicationContext)
         CameraLensesBridge.register(flutterEngine, applicationContext)
+        ApkInstallBridge.register(flutterEngine, this)
     }
 }

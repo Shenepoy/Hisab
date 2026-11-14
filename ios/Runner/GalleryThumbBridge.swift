@@ -65,8 +65,7 @@ final class GalleryThumbBridge: NSObject {
     let req = PHImageRequestOptions()
     req.deliveryMode = .highQualityFormat
     req.resizeMode = .fast
-    // Never fetch an image from iCloud while the local-only app is running.
-    req.isNetworkAccessAllowed = false
+    req.isNetworkAccessAllowed = true
     req.isSynchronous = true
 
     var output: FlutterStandardTypedData?

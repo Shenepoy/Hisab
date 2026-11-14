@@ -1,32 +1,24 @@
-import 'dart:async';
-
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:safaeh/safaeh.dart';
 
 import '../constants/confirmation_durations.dart';
-import '../layout/layout_breakpoints.dart';
 import '../layout/responsive_sheet.dart';
-import '../theme/accent_style.dart';
 import 'sheet_option_tile.dart';
-import 'user_text.dart';
 
 /// One row for [showOptionPickerSheet].
-class SheetPickerOption<T> {
-  const SheetPickerOption({
-    required this.value,
-    required this.label,
-    this.subtitle,
-    this.leading,
-    this.enabled = true,
-  });
+typedef SheetPickerOption<T> = SafaehTileOption<T>;
 
-  final T value;
-  final String label;
-  final String? subtitle;
-  final Widget? leading;
-  final bool enabled;
-}
+/// One row for [showActionSheet].
+typedef SheetAction<T> = SafaehAction<T>;
+
+SafaehTitleBuilder _userTitle(String title) =>
+    (ctx, style) => SafaehUserText(
+      title,
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
 
 /// Simple single-select option sheet using [SheetOptionTile]s.
 Future<T?> showOptionPickerSheet<T>(
@@ -36,50 +28,118 @@ Future<T?> showOptionPickerSheet<T>(
   T? selected,
   bool centerInFullViewport = true,
   Widget? header,
+  ValueChanged<T>? onSelected,
 }) {
+  var current = selected;
+  final trailingByValue = {
+    for (final option in options) option.value: option.trailing,
+  };
   return showResponsiveSheet<T>(
     context: context,
-    title: LayoutBreakpoints.isTabletOrWider(context) ? title : null,
+    title: title,
+    titleBuilder: _userTitle(title),
     maxHeight: MediaQuery.of(context).size.height * 0.75,
     isScrollControlled: true,
     centerInFullViewport: centerInFullViewport,
+    child: StatefulBuilder(
+      builder: (context, setSheetState) => SafaehTilePickerBody<T>(
+        title: title,
+        titleBuilder: _userTitle(title),
+        showTitleInBody: false,
+        header: header,
+        selected: current,
+        options: options,
+        onSelected: onSelected == null
+            ? null
+            : (value) {
+                setSheetState(() => current = value);
+                onSelected(value);
+              },
+        tileBuilder: (ctx, opt, isSelected) => SheetOptionTile(
+          title: opt.label,
+          subtitle: opt.subtitle,
+          leading: opt.leading,
+          trailing: trailingByValue[opt.value],
+          enabled: opt.enabled,
+          selected: isSelected,
+          onTap: null,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Simple action menu that returns the selected action value.
+Future<T?> showActionSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<SheetAction<T>> actions,
+  bool centerInFullViewport = true,
+  Widget? header,
+}) {
+  return showResponsiveSheet<T>(
+    context: context,
+    title: title,
+    titleBuilder: _userTitle(title),
+    maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+    centerInFullViewport: centerInFullViewport,
+    child: SafaehActionSheetBody<T>(
+      header: header,
+      actions: actions,
+      tileBuilder: (sheetContext, action) => SheetOptionTile(
+        title: action.label,
+        subtitle: action.subtitle,
+        leading: action.leading,
+        trailing: action.trailing,
+        selected: action.selected,
+        destructive: action.destructive,
+        enabled: action.enabled,
+        onTap: null,
+      ),
+    ),
+  );
+}
+
+/// Multi-select option sheet. Changes are staged until Done is pressed.
+Future<List<T>?> showMultiOptionPickerSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<SheetPickerOption<T>> options,
+  Iterable<T> selected = const [],
+  String? confirmLabel,
+  String? cancelLabel,
+  bool centerInFullViewport = true,
+  Widget? header,
+}) {
+  return showResponsiveSheet<List<T>>(
+    context: context,
+    title: title,
+    titleBuilder: _userTitle(title),
+    maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+    centerInFullViewport: centerInFullViewport,
     child: SafaehTilePickerBody<T>(
       title: title,
-      titleBuilder: (ctx, style) => UserText(title, style: style),
+      titleBuilder: _userTitle(title),
+      showTitleInBody: false,
       header: header,
-      selected: selected,
-      options: [
-        for (final opt in options)
-          SafaehTileOption(
-            value: opt.value,
-            label: opt.label,
-            subtitle: opt.subtitle,
-            leading: opt.leading,
-            enabled: opt.enabled,
-          ),
-      ],
+      options: options,
+      selectedValues: selected,
+      multiSelect: true,
+      confirmLabel: confirmLabel ?? 'done'.tr(),
       tileBuilder: (ctx, opt, isSelected) => SheetOptionTile(
         title: opt.label,
         subtitle: opt.subtitle,
         leading: opt.leading,
+        trailing: opt.trailing,
         enabled: opt.enabled,
         selected: isSelected,
-        onTap: opt.enabled ? () => Navigator.of(ctx).pop(opt.value) : null,
+        onTap: null,
       ),
     ),
   );
 }
 
 /// Builds the shared sheet layout: optional title (in body), body, and action row.
-/// When [showTitleInBody] is false, the title is not rendered here (caller shows
-/// it in the responsive sheet top bar on tablet+).
-///
-/// Applies [kSheetContentPadding]-aligned horizontal inset around [body] so
-/// free-form content cannot sit flush on the panel edges.
-///
-/// Shrink-wraps to content height ([Align] + [heightFactor]) so short dialogs
-/// do not stretch to the sheet [maxHeight] and leave a large empty gap above
-/// the action row.
 Widget buildSheetShell(
   BuildContext ctx, {
   required String title,
@@ -91,11 +151,63 @@ Widget buildSheetShell(
     body: body,
     actions: actions,
     showTitleInBody: showTitleInBody,
-    title: UserText(
+    title: SafaehUserText(
       title,
-      style: Theme.of(
-        ctx,
-      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+      style: Theme.of(ctx).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+/// Shared inset surface for explanatory copy and compact form controls.
+class SheetContentPanel extends StatelessWidget {
+  const SheetContentPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.margin = const EdgeInsets.symmetric(horizontal: 16),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafaehContentPanel(
+      padding: padding,
+      margin: margin,
+      decoration: SafaehAccentSurfaces.flatPanel(Theme.of(context).colorScheme),
+      child: child,
+    );
+  }
+}
+
+/// Informational modal. Pass [primaryLabel] only when it commits an action
+/// (open settings, install). Dismiss is barrier / drag — no Cancel or Done.
+Future<bool?> showInfoSheet(
+  BuildContext context, {
+  required String title,
+  required String content,
+  String? primaryLabel,
+  String? secondaryLabel,
+  bool showSecondaryAction = false,
+  bool centerInFullViewport = true,
+}) {
+  return showResponsiveSheet<bool>(
+    context: context,
+    title: title,
+    titleBuilder: _userTitle(title),
+    maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+    centerInFullViewport: centerInFullViewport,
+    child: SafaehInfoSheet(
+      title: title,
+      content: content,
+      primaryLabel: primaryLabel,
+      secondaryLabel: secondaryLabel,
+      showSecondaryAction: showSecondaryAction,
+      titleBuilder: _userTitle(title),
+      contentBuilder: (ctx, style) => SafaehUserText(content, style: style),
     ),
   );
 }
@@ -125,7 +237,8 @@ Future<bool?> showConfirmSheet(
   }
   return showResponsiveSheet<bool>(
     context: context,
-    title: LayoutBreakpoints.isTabletOrWider(context) ? title : null,
+    title: title,
+    titleBuilder: _userTitle(title),
     maxHeight: MediaQuery.of(context).size.height * 0.75,
     isScrollControlled: true,
     centerInFullViewport: centerInFullViewport,
@@ -135,16 +248,14 @@ Future<bool?> showConfirmSheet(
       confirmLabel: confirmLabel,
       cancelLabel: cancelLabel ?? 'cancel'.tr(),
       isDestructive: isDestructive,
-      titleBuilder: (ctx, style) => UserText(title, style: style),
-      contentBuilder: (ctx, style) => UserText(content, style: style),
+      showTitleInBody: false,
+      titleBuilder: _userTitle(title),
+      contentBuilder: (ctx, style) => SafaehUserText(content, style: style),
     ),
   );
 }
 
 /// Shows a confirmation sheet whose action is unavailable for a short delay.
-///
-/// This is the shared guard for irreversible actions. The timer is owned by
-/// the sheet, so dismissing or navigating away cancels the action entirely.
 Future<bool?> showTimedConfirmSheet(
   BuildContext context, {
   required String title,
@@ -154,11 +265,12 @@ Future<bool?> showTimedConfirmSheet(
   bool isDestructive = false,
   int seconds = destructiveConfirmationSeconds,
   bool centerInFullViewport = true,
+  Widget? details,
 }) {
-  final isWide = LayoutBreakpoints.isTabletOrWider(context);
   return showResponsiveSheet<bool>(
     context: context,
-    title: isWide ? title : null,
+    title: title,
+    titleBuilder: _userTitle(title),
     maxHeight: MediaQuery.of(context).size.height * 0.75,
     isScrollControlled: true,
     centerInFullViewport: centerInFullViewport,
@@ -169,13 +281,13 @@ Future<bool?> showTimedConfirmSheet(
       cancelLabel: cancelLabel,
       seconds: seconds,
       isDestructive: isDestructive,
+      details: details,
     ),
   );
 }
 
-/// Body used by [showTimedConfirmSheet]. Kept public so feature pages can use
-/// the same countdown without recreating slightly different dialog chrome.
-class TimedConfirmSheetContent extends StatefulWidget {
+/// Body used by [showTimedConfirmSheet]. Host-owned copy on the countdown.
+class TimedConfirmSheetContent extends StatelessWidget {
   const TimedConfirmSheetContent({
     super.key,
     required this.title,
@@ -184,6 +296,9 @@ class TimedConfirmSheetContent extends StatefulWidget {
     this.cancelLabel,
     this.seconds = destructiveConfirmationSeconds,
     this.isDestructive = false,
+    this.details,
+    this.onConfirm,
+    this.onCancel,
   });
 
   final String title;
@@ -192,111 +307,32 @@ class TimedConfirmSheetContent extends StatefulWidget {
   final String? cancelLabel;
   final int seconds;
   final bool isDestructive;
-
-  @override
-  State<TimedConfirmSheetContent> createState() =>
-      _TimedConfirmSheetContentState();
-}
-
-class _TimedConfirmSheetContentState extends State<TimedConfirmSheetContent> {
-  late int _remaining;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _remaining = widget.seconds.clamp(0, 3600).toInt();
-    if (_remaining > 0) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        if (_remaining <= 1) {
-          _timer?.cancel();
-          _timer = null;
-          setState(() => _remaining = 0);
-        } else {
-          setState(() => _remaining--);
-        }
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
+  final Widget? details;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isWide = LayoutBreakpoints.isTabletOrWider(context);
-    final enabled = _remaining <= 0;
-    final cancelLabel = widget.cancelLabel ?? 'cancel'.tr();
-
-    return buildSheetShell(
-      context,
-      title: widget.title,
-      showTitleInBody: !isWide,
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: DecoratedBox(
-          decoration: AccentSurfaces.flatPanel(colorScheme),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                UserText(
-                  widget.content,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                UserText(
-                  enabled
-                      ? 'delete_confirm_ready'.tr()
-                      : 'delete_confirm_countdown'.tr(
-                          namedArgs: {'seconds': '$_remaining'},
-                        ),
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        if (!isWide)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: UserText(cancelLabel),
-          ),
-        FilledButton(
-          key: const ValueKey('safaeh_confirm'),
-          style: FilledButton.styleFrom(
-            backgroundColor: widget.isDestructive ? colorScheme.error : null,
-            disabledBackgroundColor: widget.isDestructive
-                ? colorScheme.error.withValues(alpha: 0.3)
-                : null,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          onPressed: enabled ? () => Navigator.of(context).pop(true) : null,
-          child: UserText(
-            enabled
-                ? widget.confirmLabel
-                : '${widget.confirmLabel} ($_remaining\u2009s)',
-          ),
-        ),
-      ],
+    return SafaehTimedConfirmSheet(
+      title: title,
+      content: content,
+      confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel ?? 'cancel'.tr(),
+      seconds: seconds,
+      isDestructive: isDestructive,
+      details: details,
+      onConfirm: onConfirm,
+      onCancel: onCancel,
+      titleBuilder: _userTitle(title),
+      contentBuilder: (ctx, style) => SafaehUserText(content, style: style),
+      statusLabel: (remaining) => remaining <= 0
+          ? 'delete_confirm_ready'.tr()
+          : 'delete_confirm_countdown'.tr(namedArgs: {'seconds': '$remaining'}),
     );
   }
 }
 
 /// Shows a text input sheet in the same style as the language picker.
-/// Returns the trimmed string if Done was pressed, null if cancelled or dismissed.
 Future<String?> showTextInputSheet(
   BuildContext context, {
   required String title,
@@ -309,7 +345,8 @@ Future<String?> showTextInputSheet(
 }) {
   return showResponsiveSheet<String?>(
     context: context,
-    title: LayoutBreakpoints.isTabletOrWider(context) ? title : null,
+    title: title,
+    titleBuilder: _userTitle(title),
     maxHeight: MediaQuery.of(context).size.height * 0.5,
     isScrollControlled: true,
     centerInFullViewport: centerInFullViewport,
@@ -321,8 +358,8 @@ Future<String?> showTextInputSheet(
       maxLines: maxLines,
       maxLength: maxLength,
       obscureText: obscureText,
-      cancelLabel: 'cancel'.tr(),
-      titleBuilder: (ctx, style) => UserText(title, style: style),
+      showTitleInBody: false,
+      titleBuilder: _userTitle(title),
     ),
   );
 }

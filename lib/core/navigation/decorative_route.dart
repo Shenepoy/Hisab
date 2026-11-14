@@ -26,9 +26,11 @@ String? webVisibleAppRoutePath() {
 String visibleRoutePath(BuildContext context) {
   final fromBrowser = webVisibleAppRoutePath();
   if (fromBrowser != null) return fromBrowser;
-  return GoRouter.maybeOf(
-        context,
-      )?.routerDelegate.currentConfiguration.uri.path ??
+  return GoRouter.maybeOf(context)
+          ?.routerDelegate
+          .currentConfiguration
+          .uri
+          .path ??
       '';
 }
 
@@ -40,7 +42,7 @@ String? _lastSyncedRouterPath;
 ///
 /// [GoRouterDelegate.currentConfiguration.uri] stays on the declarative base
 /// when [GoRouter.optionURLReflectsImperativeAPIs] is false; drill into
-/// [ImperativeRouteMatch] so browser navigation still sees group/expense pushes.
+/// [ImperativeRouteMatch] so browser sync still sees group/expense pushes.
 String goRouterVisiblePath(GoRouter router) {
   final configuration = router.routerDelegate.currentConfiguration;
   if (configuration.isEmpty) return '';

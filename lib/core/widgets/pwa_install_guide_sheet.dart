@@ -1,7 +1,6 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../layout/layout_breakpoints.dart';
 import '../layout/responsive_sheet.dart';
 import '../pwa/pwa_capabilities.dart';
 import 'sheet_helpers.dart';
@@ -10,11 +9,10 @@ import 'sheet_helpers.dart';
 Future<void> showPwaInstallGuide(BuildContext context) {
   final iosGuide = useIosInstallGuide(mode: pwaInstallMode, isIos: isPwaIos);
   final title = 'install_app_how_to_title'.tr();
-  final isTablet = LayoutBreakpoints.isTabletOrWider(context);
 
   return showResponsiveSheet<void>(
     context: context,
-    title: isTablet ? title : null,
+    title: title,
     maxHeight: MediaQuery.of(context).size.height * 0.7,
     isScrollControlled: true,
     centerInFullViewport: true,
@@ -22,9 +20,8 @@ Future<void> showPwaInstallGuide(BuildContext context) {
       builder: (ctx) => buildSheetShell(
         ctx,
         title: title,
-        showTitleInBody: !isTablet,
-        body: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+        showTitleInBody: false,
+        body: SheetContentPanel(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -130,9 +127,8 @@ class _InstallStepRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     text,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyMedium?.copyWith(height: 1.35),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(height: 1.35),
                   ),
                 ),
               ],

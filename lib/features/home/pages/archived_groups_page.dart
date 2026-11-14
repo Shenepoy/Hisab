@@ -1,15 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
+import 'package:safaeh/safaeh.dart';
+
 import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
+import '../../../core/utils/error_report_helper.dart';
+import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../groups/providers/groups_provider.dart';
 import '../../groups/widgets/group_card.dart';
-import '../../groups/widgets/group_section_header.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../domain/domain.dart';
 
@@ -21,6 +22,25 @@ class ArchivedGroupsPage extends ConsumerStatefulWidget {
 }
 
 class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
+  Widget _archivedError(WidgetRef ref, Object e, StackTrace st) {
+    sendErrorTelemetryIfOnline(
+      ref,
+      message: e.toString(),
+      details: e.toString(),
+    );
+    return Center(
+      child: ErrorContentWidget(
+        message: e.toString(),
+        details: e.toString(),
+        stackTrace: st,
+        onRetry: () {
+          ref.invalidate(archivedGroupsProvider);
+          ref.invalidate(locallyArchivedGroupsProvider);
+        },
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -48,7 +68,8 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
       child: LayoutBuilder(
         builder: (context, layoutConstraints) {
           return Scaffold(
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               title: Text('archived_groups'.tr()),
               leading: IconButton(
@@ -56,45 +77,25 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                 onPressed: () => popOrGo(context, RoutePaths.home),
               ),
             ),
-            body: ConstrainedContent(
-              child: archivedAsync.when(
-                data: (archived) => locallyArchivedAsync.when(
-                  data: (locallyArchived) {
+            body: SafaehContentBand(
+              railAware: true,
+              child: AsyncValueBuilder(
+                value: archivedAsync,
+                loading: (_) =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (_, e, st) => _archivedError(ref, e, st),
+                data: (context, archived) => AsyncValueBuilder(
+                  value: locallyArchivedAsync,
+                  loading: (_) =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (_, e, st) => _archivedError(ref, e, st),
+                  data: (context, locallyArchived) {
                     final hasAny =
                         archived.isNotEmpty || locallyArchived.isNotEmpty;
                     if (!hasAny) {
-                      final theme = Theme.of(context);
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32.0),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 72,
-                                height: 72,
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primaryContainer
-                                      .withValues(alpha: 0.55),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.archive_outlined,
-                                  size: 34,
-                                  color: theme.colorScheme.primary,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'no_archived_items'.tr(),
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
+                      return SafaehEmptyState(
+                        icon: Icons.archive_outlined,
+                        title: 'no_archived_items'.tr(),
                       );
                     }
                     return ListView(
@@ -103,7 +104,7 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                         if (archived.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                            child: GroupSectionHeader(
+                            child: SafaehSectionHeader(
                               label: 'archived_groups'.tr(),
                             ),
                           ),
@@ -121,7 +122,7 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                         if (locallyArchived.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                            child: GroupSectionHeader(
+                            child: SafaehSectionHeader(
                               label: 'hidden_by_me'.tr(),
                             ),
                           ),
@@ -141,36 +142,7 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                       ],
                     );
                   },
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, st) {
-                    return Center(
-                      child: ErrorContentWidget(
-                        message: e.toString(),
-                        details: e.toString(),
-                        stackTrace: st,
-                        onRetry: () {
-                          ref.invalidate(archivedGroupsProvider);
-                          ref.invalidate(locallyArchivedGroupsProvider);
-                        },
-                      ),
-                    );
-                  },
                 ),
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, st) {
-                  return Center(
-                    child: ErrorContentWidget(
-                      message: e.toString(),
-                      details: e.toString(),
-                      stackTrace: st,
-                      onRetry: () {
-                        ref.invalidate(archivedGroupsProvider);
-                        ref.invalidate(locallyArchivedGroupsProvider);
-                      },
-                    ),
-                  );
-                },
               ),
             ),
           );

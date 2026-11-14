@@ -45,9 +45,33 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+				<string>io.supabase.hisab</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Hisab needs camera access to scan receipts</string>
+	<key>NSUserNotificationsUsageDescription</key>
+	<string>Hisab uses notifications to alert you about group activity</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Hisab needs photo library access to pick expense images</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Hisab uses your location to attach it to an expense</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>com.posthog.posthog.AUTO_INIT</key>
+	<false/>
 </dict>
 </plist>

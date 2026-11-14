@@ -1,14 +1,11 @@
 import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/theme/accent_style.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
-import '../../../core/widgets/amount_text.dart';
-import '../../../core/widgets/group_section_header.dart';
 import '../../../core/widgets/participant_avatar.dart';
-import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
 import '../constants/expense_form_constants.dart';
 
@@ -68,7 +65,7 @@ InputDecoration _splitAmountDecoration(
 /// Orders participants as a directory tree while retaining their explicit
 /// [Participant.order] within each branch.  The participant stream normally
 /// already has a stable order, but doing this here keeps the split UI correct
-/// when local rows contain children before their parent (or when an old row has
+/// when a sync delivers children before their parent (or when an old row has
 /// a missing parent reference).
 List<Participant> _treeOrderedParticipants(List<Participant> participants) {
   if (participants.length < 2) return participants;
@@ -277,7 +274,7 @@ class ExpenseSplitSection extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 2, bottom: 10),
-          child: GroupSectionHeader(label: 'split'.tr()),
+          child: SafaehSectionHeader(label: 'split'.tr()),
         ),
         CustomSlidingSegmentedControl<SplitType>(
           controller: splitTypeController,
@@ -342,7 +339,7 @@ class ExpenseSplitSection extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         Container(
-          decoration: AccentSurfaces.flatPanel(
+          decoration: SafaehAccentSurfaces.flatPanel(
             colorScheme,
             radius: _kSplitRadius,
           ),
@@ -439,7 +436,7 @@ class ExpenseSplitSection extends StatelessWidget {
                   height: _kMinTapHeight,
                   child: Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: AmountText(
+                    child: SafaehLtrText(
                       CurrencyFormatter.formatCents(cents, currencyCode),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -535,7 +532,7 @@ class ExpenseSplitSection extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                UserText(
+                                SafaehUserText(
                                   p.name,
                                   style: theme.textTheme.bodyLarge?.copyWith(
                                     color: included
@@ -594,7 +591,7 @@ class ExpenseSplitSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${'total'.tr()}: ${(sumCents / 100).toStringAsFixed(2)} / ${(amountCents / 100).toStringAsFixed(2)}${ok ? '' : ' (${'amounts_must_equal_total'.tr()})'}',
+                    '${'total'.tr()}: ${CurrencyHelpers.formatMinorAsMajorInput(sumCents, currencyCode)} / ${CurrencyHelpers.formatMinorAsMajorInput(amountCents, currencyCode)}${ok ? '' : ' (${'amounts_must_equal_total'.tr()})'}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -689,7 +686,7 @@ class _PartsStepper extends StatelessWidget {
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
-                child: AmountText(
+                child: SafaehLtrText(
                   moneyText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

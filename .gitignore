@@ -34,12 +34,39 @@ migrate_working_dir/
 # Pub dependency overrides (local dev paths)
 pubspec_overrides.yaml
 
-# Tests a backend overlay copies in. They belong to that backend's repository
-# and must never be committed here.
+# Artifacts a backend overlay copies in. They belong to that backend's
+# repository and must never be committed here.
+packages/hisab_backend/
+packages/hisab_cloud/
 integration_test/online/
 integration_test/online_app_test.dart
 integration_test/helpers/online_test_bootstrap.dart
 test/edge/
+test/profile/
+test/billing*.dart
+test/cloud_*.dart
+test/sync_*.dart
+test/payment_destination_test.dart
+test/schema_alignment_test.dart
+test/support/fake_cloud.dart
+lib/features/billing/
+lib/features/payment_destinations/
+lib/features/profile/
+lib/core/auth/
+lib/core/telemetry/
+android/app/src/cloud/
+android/app/src/cloudDebug/
+android/app/src/cloudRelease/
+android/app/src/foss/
+firebase.json
+web/firebase-messaging-sw.js
+web/redirect.html
+web/redirect.js
+web/invite-redirect-template.html
+web/invite-redirect.js
+web/in_app_browser.js
+web/og-invite.png
+web/.well-known/
 
 # FVM Version Cache
 .fvm/
@@ -130,3 +157,6 @@ tmp/
 
 # Test runner logs
 logs/
+
+# PolyScreen local captures
+.polyscreen-mcp/

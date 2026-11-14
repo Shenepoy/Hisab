@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:go_router/go_router.dart';
+import 'package:safaeh/safaeh.dart';
 
-import '../../../core/layout/content_aligned_app_bar.dart';
-import '../../../core/layout/constrained_content.dart';
-import '../../../core/navigation/nav_back.dart';
+import '../../../core/navigation/decorative_route.dart';
+import '../../../core/navigation/nav_back_scope.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/theme/theme_config.dart';
 
@@ -15,42 +16,37 @@ class PrivacyPolicyPage extends StatefulWidget {
 }
 
 class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      seedParentHistoryForBrowserBack(
-        context: context,
-        parentPath: RoutePaths.settings,
-        currentPath: RoutePaths.privacyPolicy,
-      );
-    });
+  String _parentPath(BuildContext context) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return RoutePaths.settings;
+    return RoutePaths.privacyPolicyParentPath(
+      router.routerDelegate.currentConfiguration.uri,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final canPop = routerCanPop(context);
+    final parentPath = _parentPath(context);
 
-    return PopScope(
-      canPop: canPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) popOrGo(context, RoutePaths.settings);
-      },
+    final router = GoRouter.maybeOf(context);
+    return NavBackScope(
+      parentPath: parentPath,
+      currentPath: router == null
+          ? RoutePaths.privacyPolicy
+          : goRouterVisiblePath(router),
       child: LayoutBuilder(
         builder: (context, layoutConstraints) {
           return Scaffold(
-            appBar: ContentAlignedAppBar(
+            appBar: SafaehContentAlignedAppBar.forContentArea(
+              context,
               contentAreaWidth: layoutConstraints.maxWidth,
               title: Text('privacy_policy'.tr()),
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => popOrGo(context, RoutePaths.settings),
-              ),
+              leading: NavBackButton(parentPath: parentPath),
             ),
-            body: ConstrainedContent(
+            body: SafaehContentBand(
+              railAware: true,
               child: ListView(
                 padding: const EdgeInsets.all(ThemeConfig.spacingM),
                 children: [
