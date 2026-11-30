@@ -1,5 +1,9 @@
 import '../../domain/domain.dart';
 
+class GroupCurrencyHasHistory implements Exception {
+  const GroupCurrencyHasHistory();
+}
+
 abstract class IGroupRepository {
   Future<List<Group>> getAll();
   Stream<List<Group>> watchAll();

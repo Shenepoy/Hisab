@@ -11,7 +11,8 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
 
   @override
   Future<List<Expense>> getAll() async {
-    final rows = await _db.getAll('SELECT * FROM expenses ORDER BY date DESC');
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM expenses ORDER BY date DESC');
     return rows.map(_expenseFromRow).toList();
   }
 
@@ -27,7 +28,7 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
 
   @override
   Future<List<Expense>> getByGroupId(String groupId) async {
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT * FROM expenses WHERE group_id = ? ORDER BY date DESC',
       [groupId],
     );
@@ -52,7 +53,8 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
 
   @override
   Future<Expense?> getById(String id) async {
-    final rows = await _db.getAll('SELECT * FROM expenses WHERE id = ?', [id]);
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM expenses WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
     return _expenseFromRow(rows.first);
   }
@@ -120,7 +122,7 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
       'updated_at': now,
     };
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       '''INSERT INTO expenses (id, group_id, payer_participant_id, amount_cents,
         currency_code, exchange_rate, base_amount_cents,
         title, description, date, split_type, split_shares_json,
@@ -183,7 +185,7 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
     final imagePathsJson = imagePaths != null ? jsonEncode(imagePaths) : null;
     final currencyCode = expense.currencyCode.trim().toUpperCase();
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       '''UPDATE expenses SET
         title = ?, amount_cents = ?, currency_code = ?,
         exchange_rate = ?, base_amount_cents = ?,
@@ -218,6 +220,7 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
 
   @override
   Future<void> delete(String id) async {
-    await _db.execute('DELETE FROM expenses WHERE id = ?', [id]);
+    await localWriteContext(_db)
+        .execute('DELETE FROM expenses WHERE id = ?', [id]);
   }
 }

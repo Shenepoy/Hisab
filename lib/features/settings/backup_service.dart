@@ -5,6 +5,7 @@ import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:powersync/powersync.dart';
 
+import '../../core/database/local_transaction.dart';
 import '../../core/receipt/receipt_storage.dart';
 import '../../core/receipt/receipt_utils.dart';
 import '../../core/repository/expense_repository.dart';
@@ -43,6 +44,7 @@ class BackupImportPreview {
     this.receiptCount = 0,
     this.fromZip = false,
     this.zipReceipts = const {},
+    this.missingReceipts = 0,
   });
   final BackupData data;
   final int schemaVersion;
@@ -50,6 +52,7 @@ class BackupImportPreview {
   final int receiptCount;
   final bool fromZip;
   final Map<String, Uint8List> zipReceipts;
+  final int missingReceipts;
 }
 
 class BackupImportResult {
@@ -60,6 +63,24 @@ class BackupImportResult {
   final int succeededGroups;
   final List<String> failedGroups;
   bool get hasFailures => failedGroups.isNotEmpty;
+}
+
+Uint8List? _backupReceipt(Map<String, Uint8List> receipts, String reference) {
+  final key = reference.startsWith('receipts/')
+      ? reference
+      : 'receipts/${reference.split('/').last}';
+  final bytes = receipts[key] ?? receipts[reference];
+  return bytes == null || bytes.isEmpty ? null : bytes;
+}
+
+int _missingReceiptCount(BackupData data, Map<String, Uint8List> receipts) {
+  final references = {
+    for (final expense in data.expenses)
+      ...expense.effectiveImageUrls.where((path) => !isNetworkImagePath(path)),
+  };
+  return references
+      .where((path) => _backupReceipt(receipts, path) == null)
+      .length;
 }
 
 class BackupPackageParse {
@@ -271,6 +292,12 @@ class BackupService {
           return BackupPackageParse(errorMessageKey: parsed.errorMessageKey);
         }
         final warnings = [...parsed.warnings];
+        final missingReceipts = _missingReceiptCount(
+          parsed.data!,
+          decoded.receipts,
+        );
+        if (missingReceipts > 0)
+          warnings.add('backup_warning_incomplete_receipts');
         if (decoded.receipts.isEmpty) {
           warnings.add('backup_warning_no_receipts');
         }
@@ -282,6 +309,7 @@ class BackupService {
             receiptCount: decoded.receipts.length,
             fromZip: true,
             zipReceipts: decoded.receipts,
+            missingReceipts: missingReceipts,
           ),
         );
       }
@@ -315,13 +343,12 @@ class BackupService {
     required BackupData data,
     required BackupImportMode mode,
     Map<String, Uint8List> zipReceipts = const {},
+    bool fromZip = false,
     BackupProgress? onProgress,
     required bool restoreArchivedAt,
   }) async {
-    if (mode == BackupImportMode.replaceLocal) {
-      onProgress?.call('import_wipe', 0.05);
-      await wipeLocalDataTables(db);
-    }
+    final replacing = mode == BackupImportMode.replaceLocal;
+    final stagedReceipts = <String>[];
 
     final failed = <String>[];
     var succeeded = 0;
@@ -337,6 +364,7 @@ class BackupService {
             data,
             zipReceipts: zipReceipts,
             restoreArchivedAt: restoreArchivedAt,
+            stagedReceipts: replacing ? stagedReceipts : null,
           );
           succeeded++;
         } catch (e, st) {
@@ -346,6 +374,7 @@ class BackupService {
             stackTrace: st,
           );
           failed.add(g.name);
+          if (replacing) rethrow;
           // Fail-fast per plan: stop further groups after recording failure.
           break;
         }
@@ -356,6 +385,49 @@ class BackupService {
       );
     }
 
+    if (replacing) {
+      if (data.groups.isEmpty) {
+        throw const FormatException(
+          'Cannot replace local data with an empty backup',
+        );
+      }
+      if (fromZip && _missingReceiptCount(data, zipReceipts) > 0) {
+        throw const FormatException('Replacement ZIP is missing receipt files');
+      }
+      final oldReceipts = <String>{};
+      final BackupImportResult result;
+      try {
+        result = await runLocalTransaction(db, (tx) async {
+          // Capture only paths owned by the old workspace. The imported files
+          // get new names and remain intact when the old files are removed.
+          for (final expense in await expenseRepo.getAll()) {
+            oldReceipts.addAll(
+              expense.effectiveImageUrls.where(
+                (path) => !isNetworkImagePath(path),
+              ),
+            );
+          }
+          onProgress?.call('import_wipe', 0.05);
+          await wipeLocalDataRows(tx);
+          return run();
+        });
+      } catch (_) {
+        await Future.wait(stagedReceipts.map(deleteUncommittedReceipt));
+        if (failed.isEmpty) rethrow;
+        return BackupImportResult(succeededGroups: 0, failedGroups: failed);
+      }
+      try {
+        await Future.wait(oldReceipts.map(deleteUncommittedReceipt));
+        await clearLocalScannerCapture();
+      } catch (error, stack) {
+        Log.warning(
+          'Backup committed; local cleanup failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+      return result;
+    }
     return run();
   }
 
@@ -364,6 +436,7 @@ class BackupService {
     BackupData data, {
     required Map<String, Uint8List> zipReceipts,
     required bool restoreArchivedAt,
+    List<String>? stagedReceipts,
   }) async {
     final newGroupId = await groupRepo.create(
       g.name,
@@ -480,7 +553,12 @@ class BackupService {
     final oldExpenses = data.expenses.where((e) => e.groupId == g.id).toList();
     for (final e in oldExpenses) {
       final newPayer = participantIds[e.payerParticipantId];
-      if (newPayer == null) continue;
+      if (newPayer == null) {
+        if (stagedReceipts != null) {
+          throw const FormatException('Backup expense has no matching payer');
+        }
+        continue;
+      }
       final toId = e.toParticipantId != null
           ? participantIds[e.toParticipantId!]
           : null;
@@ -489,10 +567,7 @@ class BackupService {
           .toList();
       final storedPaths = <String>[];
       for (final rel in paths) {
-        final key = rel.startsWith('receipts/')
-            ? rel
-            : 'receipts/${rel.split('/').last}';
-        final bytes = zipReceipts[key] ?? zipReceipts[rel];
+        final bytes = _backupReceipt(zipReceipts, rel);
         if (bytes == null) continue;
         try {
           final ext = rel.contains('.') ? '.${rel.split('.').last}' : '.jpg';
@@ -501,7 +576,9 @@ class BackupService {
             extension: ext,
           );
           storedPaths.add(stored);
+          stagedReceipts?.add(stored);
         } catch (err) {
+          if (stagedReceipts != null) rethrow;
           Log.warning('Receipt restore skipped', error: err);
         }
       }

@@ -163,7 +163,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: foss-symbols
-          retention-days: 7
+          if-no-files-found: error
+          retention-days: 90
           path: build/app/outputs/symbols/
 
   github-release:

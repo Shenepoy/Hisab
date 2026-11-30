@@ -15,7 +15,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
 
   @override
   Future<List<Group>> getAll() async {
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT * FROM groups WHERE $_activeGroupsWhere ORDER BY updated_at DESC',
     );
     return rows.map(_groupFromRow).toList();
@@ -25,7 +25,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
   Stream<List<Group>> watchAll() {
     if (kIsWeb) {
       return _pollStream(() async {
-        final rows = await _db.getAll(
+        final rows = await localWriteContext(_db).getAll(
           'SELECT * FROM groups WHERE $_activeGroupsWhere ORDER BY updated_at DESC',
         );
         return rows.map(_groupFromRow).toList();
@@ -42,7 +42,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
   Stream<List<Group>> watchArchived() {
     if (kIsWeb) {
       return _pollStream(() async {
-        final rows = await _db.getAll(
+        final rows = await localWriteContext(_db).getAll(
           'SELECT * FROM groups WHERE $_archivedGroupsWhere ORDER BY updated_at DESC',
         );
         return rows.map(_groupFromRow).toList();
@@ -57,7 +57,8 @@ class PowerSyncGroupRepository implements IGroupRepository {
 
   @override
   Future<Group?> getById(String id) async {
-    final rows = await _db.getAll('SELECT * FROM groups WHERE id = ?', [id]);
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM groups WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
     return _groupFromRow(rows.first);
   }
@@ -147,7 +148,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
 
     // Write directly to the local database.
     final colorStored = _colorToSigned(color);
-    await _db.execute(
+    await localWriteContext(_db).execute(
       '''INSERT INTO groups (
         id, name, currency_code, owner_id, settlement_method,
         treasurer_participant_id,
@@ -179,7 +180,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
       ],
     );
     // Local participant for owner
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'INSERT INTO participants (id, group_id, name, sort_order, user_id, avatar_id, parent_participant_id, unnamed_dependent_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         participantId,
@@ -196,7 +197,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
     );
     // Create additional participants from the wizard in local DB.
     for (final entry in additionalParticipantIds) {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'INSERT INTO participants (id, group_id, name, sort_order, parent_participant_id, unnamed_dependent_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [entry.id, id, entry.name, entry.sortOrder, null, 0, now, now],
       );
@@ -242,41 +243,50 @@ class PowerSyncGroupRepository implements IGroupRepository {
       'updated_at': now,
     };
 
-    await _db.execute(
-      '''UPDATE groups SET
+    await runLocalTransaction(_db, (tx) async {
+      final withHistory = await tx.getAll(
+        '''SELECT 1 FROM groups
+           WHERE id = ? AND upper(trim(currency_code)) <> ?
+             AND EXISTS (SELECT 1 FROM expenses WHERE group_id = groups.id)''',
+        [group.id, data['currency_code']],
+      );
+      if (withHistory.isNotEmpty) throw const GroupCurrencyHasHistory();
+      await tx.execute(
+        '''UPDATE groups SET
         name = ?, currency_code = ?, settlement_method = ?,
         treasurer_participant_id = ?, settlement_freeze_at = ?,
         settlement_snapshot_json = ?, allow_member_add_expense = ?,
         allow_member_change_settings = ?, allow_expense_as_other_participant = ?,
         allow_member_settle_for_others = ?, household_counting_enabled = ?, icon = ?, color = ?, archived_at = ?, is_personal = ?, budget_amount_cents = ?, updated_at = ?
       WHERE id = ?''',
-      [
-        trimmedName,
-        data['currency_code'],
-        group.settlementMethod.name,
-        group.treasurerParticipantId,
-        group.settlementFreezeAt?.toUtc().toIso8601String(),
-        group.settlementSnapshotJson,
-        group.allowMemberAddExpense ? 1 : 0,
-        group.allowMemberChangeSettings ? 1 : 0,
-        group.allowExpenseAsOtherParticipant ? 1 : 0,
-        group.allowMemberSettleForOthers ? 1 : 0,
-        group.householdCountingEnabled ? 1 : 0,
-        group.icon,
-        _colorToSigned(group.color),
-        group.archivedAt?.toUtc().toIso8601String(),
-        group.isPersonal ? 1 : 0,
-        group.budgetAmountCents,
-        now,
-        group.id,
-      ],
-    );
+        [
+          trimmedName,
+          data['currency_code'],
+          group.settlementMethod.name,
+          group.treasurerParticipantId,
+          group.settlementFreezeAt?.toUtc().toIso8601String(),
+          group.settlementSnapshotJson,
+          group.allowMemberAddExpense ? 1 : 0,
+          group.allowMemberChangeSettings ? 1 : 0,
+          group.allowExpenseAsOtherParticipant ? 1 : 0,
+          group.allowMemberSettleForOthers ? 1 : 0,
+          group.householdCountingEnabled ? 1 : 0,
+          group.icon,
+          _colorToSigned(group.color),
+          group.archivedAt?.toUtc().toIso8601String(),
+          group.isPersonal ? 1 : 0,
+          group.budgetAmountCents,
+          now,
+          group.id,
+        ],
+      );
+    });
   }
 
   @override
   Future<void> archive(String groupId) async {
     final now = _nowIso();
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT settlement_freeze_at, settlement_snapshot_json FROM groups WHERE id = ?',
       [groupId],
     );
@@ -292,12 +302,12 @@ class PowerSyncGroupRepository implements IGroupRepository {
     }
 
     if (shouldAutoFreeze) {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE groups SET archived_at = ?, settlement_freeze_at = ?, settlement_snapshot_json = ?, updated_at = ? WHERE id = ?',
         [now, now, _archiveAutoFreezeMarker, now, groupId],
       );
     } else {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE groups SET archived_at = ?, updated_at = ? WHERE id = ?',
         [now, now, groupId],
       );
@@ -307,7 +317,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
   @override
   Future<void> unarchive(String groupId) async {
     final now = _nowIso();
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT settlement_snapshot_json FROM groups WHERE id = ?',
       [groupId],
     );
@@ -326,12 +336,12 @@ class PowerSyncGroupRepository implements IGroupRepository {
     }
 
     if (shouldAutoUnfreeze) {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE groups SET archived_at = NULL, settlement_freeze_at = NULL, settlement_snapshot_json = NULL, updated_at = ? WHERE id = ?',
         [now, groupId],
       );
     } else {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE groups SET archived_at = NULL, updated_at = ? WHERE id = ?',
         [now, groupId],
       );
@@ -342,10 +352,11 @@ class PowerSyncGroupRepository implements IGroupRepository {
   @override
   Future<void> setLocalArchived(String groupId) async {
     final now = _nowIso();
-    await _db.execute('DELETE FROM local_archived_groups WHERE group_id = ?', [
-      groupId,
-    ]);
-    await _db.execute(
+    await localWriteContext(_db).execute(
+      'DELETE FROM local_archived_groups WHERE group_id = ?',
+      [groupId],
+    );
+    await localWriteContext(_db).execute(
       'INSERT INTO local_archived_groups (id, group_id, archived_at) VALUES (?, ?, ?)',
       [groupId, groupId, now],
     );
@@ -353,14 +364,16 @@ class PowerSyncGroupRepository implements IGroupRepository {
 
   @override
   Future<void> clearLocalArchived(String groupId) async {
-    await _db.execute('DELETE FROM local_archived_groups WHERE group_id = ?', [
-      groupId,
-    ]);
+    await localWriteContext(_db).execute(
+      'DELETE FROM local_archived_groups WHERE group_id = ?',
+      [groupId],
+    );
   }
 
   @override
   Future<Set<String>> getLocallyArchivedGroupIds() async {
-    final rows = await _db.getAll('SELECT group_id FROM local_archived_groups');
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT group_id FROM local_archived_groups');
     return rows
         .map((r) => r['group_id'] as String?)
         .whereType<String>()
@@ -372,7 +385,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
     const q = 'SELECT group_id FROM local_archived_groups';
     if (kIsWeb) {
       return _pollStream(() async {
-        final rows = await _db.getAll(q);
+        final rows = await localWriteContext(_db).getAll(q);
         return rows
             .map((r) => r['group_id'] as String?)
             .whereType<String>()
@@ -400,7 +413,8 @@ class PowerSyncGroupRepository implements IGroupRepository {
   Stream<List<Group>> watchLocallyArchivedGroups() {
     if (kIsWeb) {
       return _pollStream(() async {
-        final rows = await _db.getAll(_locallyArchivedGroupsQuery);
+        final rows = await localWriteContext(_db)
+            .getAll(_locallyArchivedGroupsQuery);
         return rows.map(_groupFromRow).toList();
       }, fingerprint: _groupsListFp);
     }
@@ -411,7 +425,8 @@ class PowerSyncGroupRepository implements IGroupRepository {
 
   @override
   Future<void> delete(String id) async {
-    await _db.execute('DELETE FROM groups WHERE id = ?', [id]);
+    await localWriteContext(_db)
+        .execute('DELETE FROM groups WHERE id = ?', [id]);
   }
 
   @override
@@ -422,7 +437,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
     final now = _nowIso();
     final snapshotJson = snapshot.toJsonString();
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'UPDATE groups SET settlement_freeze_at = ?, settlement_snapshot_json = ?, updated_at = ? WHERE id = ?',
       [now, snapshotJson, now, groupId],
     );
@@ -432,7 +447,7 @@ class PowerSyncGroupRepository implements IGroupRepository {
   Future<void> unfreezeSettlement(String groupId) async {
     final now = _nowIso();
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'UPDATE groups SET settlement_freeze_at = NULL, settlement_snapshot_json = NULL, updated_at = ? WHERE id = ?',
       [now, groupId],
     );

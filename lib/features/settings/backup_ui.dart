@@ -167,6 +167,10 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
       ],
     );
     if (mode == null || !context.mounted) return;
+    if (mode == BackupImportMode.replaceLocal && preview.missingReceipts > 0) {
+      context.showError('backup_warning_incomplete_receipts'.tr());
+      return;
+    }
 
     final confirmKey = mode == BackupImportMode.replaceLocal
         ? 'import_confirm_replace'
@@ -185,9 +189,12 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
       data: preview.data,
       mode: mode,
       zipReceipts: preview.zipReceipts,
+      fromZip: preview.fromZip,
       restoreArchivedAt: true,
     );
-    if (mode == BackupImportMode.replaceLocal && context.mounted) {
+    if (mode == BackupImportMode.replaceLocal &&
+        !result.hasFailures &&
+        context.mounted) {
       final settings = ref.read(hisabSettingsProvidersProvider);
       if (settings != null) {
         await ref

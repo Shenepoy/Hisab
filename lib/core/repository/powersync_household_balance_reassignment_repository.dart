@@ -21,7 +21,7 @@ class PowerSyncHouseholdBalanceReassignmentRepository
   Future<List<HouseholdBalanceReassignment>> getByGroupId(
     String groupId,
   ) async {
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT * FROM household_balance_reassignments WHERE group_id = ? ORDER BY created_at ASC',
       [groupId],
     );
@@ -71,7 +71,7 @@ class PowerSyncHouseholdBalanceReassignmentRepository
       'created_at': now,
     };
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'INSERT INTO household_balance_reassignments (id, group_id, source_participant_id, target_participant_id, amount_cents, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [id, groupId, sourceParticipantId, targetParticipantId, amountCents, now],
     );

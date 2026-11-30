@@ -7,6 +7,7 @@ import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:powersync/powersync.dart';
 import 'package:uuid/uuid.dart';
 
+import '../database/local_transaction.dart';
 import '../utils/user_text.dart';
 import '../services/household_service.dart';
 import '../../domain/domain.dart';

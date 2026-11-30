@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 /// Copies the receipt image to app documents/receipts/ and returns the stored path.
 Future<String> copyReceiptToAppStorage(String sourcePath) async {
@@ -16,7 +17,7 @@ Future<String> copyReceiptToAppStorage(String sourcePath) async {
     final ext = path.extension(sourcePath).isEmpty
         ? '.jpg'
         : path.extension(sourcePath);
-    final name = '${DateTime.now().millisecondsSinceEpoch}$ext';
+    final name = '${const Uuid().v4()}$ext';
     final destPath = path.join(receiptsDir.path, name);
     await File(sourcePath).copy(destPath);
     Log.debug('Receipt stored: $destPath');
@@ -42,11 +43,33 @@ Future<String> writeReceiptBytesToAppStorage(
   if (!allowed.contains(ext.toLowerCase())) {
     ext = '.jpg';
   }
-  final name = '${DateTime.now().millisecondsSinceEpoch}$ext';
+  final name = '${const Uuid().v4()}$ext';
   final destPath = path.join(receiptsDir.path, name);
-  await File(destPath).writeAsBytes(bytes, flush: true);
+  try {
+    await File(destPath).writeAsBytes(bytes, flush: true);
+  } catch (_) {
+    await deleteUncommittedReceipt(destPath);
+    rethrow;
+  }
   Log.debug('Receipt bytes stored: $destPath');
   return destPath;
+}
+
+Future<void> deleteUncommittedReceipt(String localPath) async {
+  try {
+    final dir = await getApplicationDocumentsDirectory();
+    final receiptsDir = path.normalize(path.join(dir.path, 'receipts'));
+    final normalized = path.normalize(localPath);
+    if (path.dirname(normalized) != receiptsDir) return;
+    final file = File(normalized);
+    if (await file.exists()) await file.delete();
+  } catch (error, stack) {
+    Log.warning(
+      'Staged receipt cleanup failed',
+      error: error,
+      stackTrace: stack,
+    );
+  }
 }
 
 /// Deletes all files under documents/receipts/ (best-effort).

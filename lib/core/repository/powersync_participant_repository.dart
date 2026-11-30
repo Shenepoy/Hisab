@@ -11,9 +11,8 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
 
   @override
   Future<List<Participant>> getAll() async {
-    final rows = await _db.getAll(
-      'SELECT * FROM participants ORDER BY sort_order ASC',
-    );
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM participants ORDER BY sort_order ASC');
     return rows.map(_participantFromRow).toList();
   }
 
@@ -29,7 +28,7 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
 
   @override
   Future<List<Participant>> getByGroupId(String groupId) async {
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT * FROM participants WHERE group_id = ? ORDER BY sort_order ASC',
       [groupId],
     );
@@ -54,9 +53,8 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
 
   @override
   Future<Participant?> getById(String id) async {
-    final rows = await _db.getAll('SELECT * FROM participants WHERE id = ?', [
-      id,
-    ]);
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM participants WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
     return _participantFromRow(rows.first);
   }
@@ -96,7 +94,7 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
         updatedAt: DateTime.parse(now),
       ),
     );
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'INSERT INTO participants (id, group_id, name, sort_order, user_id, avatar_id, left_at, parent_participant_id, unnamed_dependent_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         id,
@@ -141,7 +139,7 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
         existing == null ||
         existing.parentParticipantId != participant.parentParticipantId ||
         existing.unnamedDependentCount != participant.unnamedDependentCount;
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'UPDATE participants SET name = ?, sort_order = ?, avatar_id = ?, left_at = ?, parent_participant_id = ?, unnamed_dependent_count = ?, updated_at = ? WHERE id = ?',
       [
         trimmedName,
@@ -177,7 +175,7 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
   @override
   Future<void> archive(String groupId, String participantId) async {
     final now = _nowIso();
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'UPDATE participants SET left_at = ?, updated_at = ? WHERE id = ?',
       [now, now, participantId],
     );
@@ -197,12 +195,12 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
     }
     final now = _nowIso();
     if (avatarId != null) {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE participants SET name = ?, avatar_id = ?, updated_at = ? WHERE user_id = ?',
         [trimmedName, avatarId, now, userId],
       );
     } else {
-      await _db.execute(
+      await localWriteContext(_db).execute(
         'UPDATE participants SET name = ?, updated_at = ? WHERE user_id = ?',
         [trimmedName, now, userId],
       );
@@ -211,6 +209,7 @@ class PowerSyncParticipantRepository implements IParticipantRepository {
 
   @override
   Future<void> delete(String id) async {
-    await _db.execute('DELETE FROM participants WHERE id = ?', [id]);
+    await localWriteContext(_db)
+        .execute('DELETE FROM participants WHERE id = ?', [id]);
   }
 }

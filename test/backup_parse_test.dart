@@ -1,3 +1,11 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:hisab/core/database/powersync_schema.dart';
+import 'package:hisab/features/settings/backup_service.dart';
+import 'package:hisab/features/settings/backup_types.dart';
+import 'package:powersync/powersync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab/features/settings/backup_csv.dart';
 import 'package:hisab/features/settings/backup_helper.dart';
@@ -6,6 +14,138 @@ import 'package:hisab/features/settings/backup_zip.dart';
 import 'package:hisab/domain/domain.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final receiptWriteFails in [false, true]) {
+    test(
+      receiptWriteFails
+          ? 'replacement preserves groups and receipts when storage fails'
+          : 'failed replacement preserves existing groups, expenses, and receipts',
+      () async {
+        final root = await Directory.systemTemp.createTemp('foss-restore');
+        final db = PowerSyncDatabase(
+          schema: schema,
+          path: '${root.path}/test.db',
+        );
+        addTearDown(() async {
+          await db.close();
+          await root.delete(recursive: true);
+        });
+        await db.initialize();
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        const scanner = MethodChannel('com.shenepoy.hisab/scanner');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(paths, (_) async => root.path);
+        messenger.setMockMethodCallHandler(scanner, (_) async => null);
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(paths, null);
+          messenger.setMockMethodCallHandler(scanner, null);
+        });
+
+        final service = BackupService.forImport(db: db);
+        final original = await service.groupRepo.create('Existing', 'SAR');
+        final owner = (await service.participantRepo.getByGroupId(original))
+            .single;
+        final receipts = await Directory('${root.path}/receipts').create();
+        final receipt = await File('${receipts.path}/original.png')
+            .writeAsBytes([1, 2, 3]);
+        final now = DateTime.utc(2026, 11, 30);
+        final expense = Expense(
+          id: '',
+          groupId: original,
+          payerParticipantId: owner.id,
+          amountCents: 1000,
+          currencyCode: 'SAR',
+          title: 'Existing expense',
+          date: now,
+          splitType: SplitType.equal,
+          splitShares: {owner.id: 1000},
+          imagePath: receipt.path,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final expenseId = await service.expenseRepo.create(expense);
+        if (receiptWriteFails) {
+          final blocked = await File('${root.path}/not-a-directory').create();
+          messenger.setMockMethodCallHandler(paths, (_) async => blocked.path);
+        }
+        final first = (await service.groupRepo.getById(original))!
+            .copyWith(id: 'first', name: 'First import');
+        if (!receiptWriteFails) {
+          await expectLater(
+            service.importBackup(
+              data: BackupData(
+                groups: [first],
+                participants: [owner.copyWith(groupId: 'first')],
+                expenses: [
+                  expense.copyWith(
+                    groupId: 'first',
+                    imagePaths: ['receipts/first.png', 'receipts/missing.png'],
+                  ),
+                ],
+                expenseTags: [],
+                localArchivedGroupIds: [],
+              ),
+              mode: BackupImportMode.replaceLocal,
+              fromZip: true,
+              zipReceipts: {
+                'receipts/first.png': Uint8List.fromList([4, 5, 6]),
+              },
+              restoreArchivedAt: false,
+            ),
+            throwsFormatException,
+          );
+          expect((await service.groupRepo.getAll()).single.id, original);
+          expect(await receipt.readAsBytes(), [1, 2, 3]);
+        }
+        final result = await service.importBackup(
+          data: BackupData(
+            groups: [
+              first,
+              first.copyWith(id: 'broken', name: 'Broken'),
+            ],
+            participants: [
+              owner.copyWith(groupId: 'first'),
+              owner.copyWith(groupId: 'broken'),
+            ],
+            expenses: [
+              expense.copyWith(
+                groupId: 'first',
+                imagePath: 'receipts/first.png',
+              ),
+              expense.copyWith(
+                groupId: 'broken',
+                amountCents: receiptWriteFails ? 1000 : 0,
+                imagePath: receiptWriteFails ? 'receipts/new.png' : null,
+              ),
+            ],
+            expenseTags: [],
+            localArchivedGroupIds: [],
+          ),
+          mode: BackupImportMode.replaceLocal,
+          restoreArchivedAt: false,
+          zipReceipts: {
+            (receiptWriteFails ? 'receipts/new.png' : 'receipts/first.png'):
+                Uint8List.fromList([4, 5, 6]),
+          },
+        );
+
+        expect(result.succeededGroups, 0);
+        expect(result.failedGroups, ['Broken']);
+        expect((await service.groupRepo.getAll()).single.id, original);
+        expect(
+          (await service.expenseRepo.getById(expenseId))?.imagePath,
+          receipt.path,
+        );
+        expect(await receipt.readAsBytes(), [1, 2, 3]);
+        expect(await receipts.list().map((file) => file.path).toList(), [
+          receipt.path,
+        ]);
+      },
+    );
+  }
+
   group('parseBackupJson', () {
     test('returns error for invalid JSON', () {
       final result = parseBackupJson('not json');
