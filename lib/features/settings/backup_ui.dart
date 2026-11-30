@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -82,7 +83,11 @@ Future<void> runBackupExportFlow(BuildContext context, WidgetRef ref) async {
     if (!context.mounted) return;
     if (result != null) {
       Log.info('Backup exported to $result');
-      context.showSuccess('export_success'.tr());
+      if (exported.warnings.isEmpty) {
+        context.showSuccess('export_success'.tr());
+      } else {
+        context.showToast(exported.warnings.map((key) => key.tr()).join('\n'));
+      }
     } else {
       context.showToast('export_cancelled'.tr());
     }
@@ -117,10 +122,28 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
       return;
     }
     final preview = parsed.preview!;
-    final existingGroups = await ref.read(groupRepositoryProvider).getAll();
+    final recordsOnly = kIsWeb && preview.zipReceipts.isNotEmpty;
+    final existingGroups = await ref
+        .read(groupRepositoryProvider)
+        .getAll(includeArchived: true);
+    final scopeComplete = preview.data.canReplaceWorkspace(
+      hasArchivedLists: existingGroups.any((group) => group.isArchived),
+    );
+    final hasUnverifiedReceipts =
+        !preview.receiptCompletenessKnown &&
+        (await ref.read(expenseRepositoryProvider).getAll()).any(
+          (expense) => expense.effectiveImageUrls.isNotEmpty,
+        );
+    final canReplace = scopeComplete && !hasUnverifiedReceipts;
     final hasPersonal = existingGroups.any((g) => g.isPersonal);
     final importingPersonal = preview.data.groups.any((g) => g.isPersonal);
-    final warnings = [...preview.warnings];
+    final warnings = [
+      ...preview.warnings,
+      if (recordsOnly) 'import_mode_replace_records_only_subtitle',
+    ];
+    if (!scopeComplete) warnings.add('backup_warning_workspace_incomplete');
+    if (!preview.receiptCompletenessKnown)
+      warnings.add('backup_warning_legacy_receipt_status');
     if (hasPersonal && importingPersonal) {
       warnings.add('backup_warning_multi_personal');
     }
@@ -161,8 +184,17 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
         ),
         SheetPickerOption(
           value: BackupImportMode.replaceLocal,
-          label: 'import_mode_replace'.tr(),
-          subtitle: 'import_mode_replace_subtitle'.tr(),
+          label:
+              (recordsOnly
+                      ? 'import_mode_replace_records_only'
+                      : 'import_mode_replace')
+                  .tr(),
+          subtitle:
+              (recordsOnly
+                      ? 'import_mode_replace_records_only_subtitle'
+                      : 'import_mode_replace_subtitle')
+                  .tr(),
+          enabled: canReplace && preview.missingReceipts == 0,
         ),
       ],
     );
@@ -173,7 +205,9 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
     }
 
     final confirmKey = mode == BackupImportMode.replaceLocal
-        ? 'import_confirm_replace'
+        ? (recordsOnly
+              ? 'import_confirm_replace_records_only'
+              : 'import_confirm_replace')
         : 'import_confirm_add';
     final confirmed = await showConfirmSheet(
       context,
@@ -190,6 +224,9 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
       mode: mode,
       zipReceipts: preview.zipReceipts,
       fromZip: preview.fromZip,
+      omittedReceipts: preview.omittedReceipts,
+      receiptCompletenessKnown: preview.receiptCompletenessKnown,
+      restoreReceipts: !recordsOnly,
       restoreArchivedAt: true,
     );
     if (mode == BackupImportMode.replaceLocal &&

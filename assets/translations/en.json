@@ -1,4 +1,10 @@
 {
+  "backup_warning_legacy_receipt_status": "This older ZIP does not confirm that all receipts were included. Choose Add copies to keep existing receipts.",
+  "backup_warning_workspace_incomplete": "This backup may omit lists. Choose Add copies to keep your existing lists.",
+  "backup_warning_missing_receipts": "Backup saved, but some attachments could not be included. Keep the originals and retry when they are available.",
+  "import_mode_replace_records_only": "Replace records only",
+  "import_mode_replace_records_only_subtitle": "This browser cannot restore receipts. Open the ZIP on a device to restore them.",
+  "import_confirm_replace_records_only": "Replace the data on this browser with the records in the backup? Receipts will stay in the ZIP.",
   "app_name": "Hisab",
   "test_app_name": "Hisab Test",
   "shell_nav_collapse": "Collapse navigation",

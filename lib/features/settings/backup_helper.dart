@@ -23,7 +23,7 @@ Future<Map<String, dynamic>> exportDataToJson({
   IHouseholdBalanceReassignmentRepository? householdReassignmentRepo,
   Set<String>? groupIdsFilter,
 }) async {
-  var groups = await groupRepo.getAll();
+  var groups = await groupRepo.getAll(includeArchived: true);
   if (groupIdsFilter != null) {
     groups = groups.where((g) => groupIdsFilter.contains(g.id)).toList();
   }
@@ -57,6 +57,7 @@ Future<Map<String, dynamic>> exportDataToJson({
 
   return {
     'version': kBackupSchemaVersion,
+    'completeWorkspace': groupIdsFilter == null,
     'exportedAt': DateTime.now().toIso8601String(),
     'groups': groups.map(_groupToMap).toList(),
     'participants': participants.map(_participantToMap).toList(),
@@ -228,6 +229,7 @@ BackupParseResult parseBackupJson(String jsonString) {
 
     return BackupParseResult(
       data: BackupData(
+        completeWorkspace: map['completeWorkspace'] as bool?,
         groups: groups,
         participants: participants,
         expenses: expenses,
@@ -571,11 +573,16 @@ class BackupData {
     required this.participants,
     required this.expenses,
     required this.expenseTags,
+    this.completeWorkspace,
     this.householdReassignments = const [],
     this.localArchivedGroupIds = const [],
   });
 
   final List<Group> groups;
+  final bool? completeWorkspace;
+
+  bool canReplaceWorkspace({required bool hasArchivedLists}) =>
+      completeWorkspace ?? !hasArchivedLists;
   final List<Participant> participants;
   final List<Expense> expenses;
   final List<ExpenseTag> expenseTags;

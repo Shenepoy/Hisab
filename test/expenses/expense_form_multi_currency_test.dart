@@ -203,7 +203,7 @@ class FakeGroupRepository implements IGroupRepository {
       Stream.value(id == group.id ? group : null);
 
   @override
-  Future<List<Group>> getAll() async => [group];
+  Future<List<Group>> getAll({bool includeArchived = false}) async => [group];
 
   @override
   Stream<List<Group>> watchAll() => Stream.value([group]);

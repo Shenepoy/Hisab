@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:hisab/core/database/powersync_schema.dart';
 import 'package:hisab/features/settings/backup_service.dart';
 import 'package:hisab/features/settings/backup_types.dart';
@@ -145,6 +146,149 @@ void main() {
       },
     );
   }
+
+  test(
+    'full ZIP preserves archived history and reports absent source receipts',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'foss-archive-roundtrip',
+      );
+      final db = PowerSyncDatabase(
+        schema: schema,
+        path: '${root.path}/audit.db',
+      );
+      await db.initialize();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      const scanner = MethodChannel('com.shenepoy.hisab/scanner');
+      messenger.setMockMethodCallHandler(paths, (_) async => root.path);
+      messenger.setMockMethodCallHandler(scanner, (_) async => null);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(paths, null);
+        messenger.setMockMethodCallHandler(scanner, null);
+        await db.close();
+        await root.delete(recursive: true);
+      });
+      PackageInfo.setMockInitialValues(
+        appName: 'Hisab',
+        packageName: 'com.shenepoy.hisab',
+        version: '0.8.14',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      final service = BackupService.forImport(db: db);
+      final archived = await service.groupRepo.create(
+        'Archived history',
+        'SAR',
+      );
+      final active = await service.groupRepo.create('Active history', 'SAR');
+      final receipts = await Directory('${root.path}/receipts').create();
+      final oldPhoto = await File('${receipts.path}/archive.png')
+          .writeAsBytes([1, 2, 3]);
+      final activePhoto = File('${receipts.path}/active.png');
+      final now = DateTime.utc(2026, 11, 30);
+      Future<void> insert(String groupId, File photo) async {
+        final owner = (await service.participantRepo.getByGroupId(groupId))
+            .single;
+        await service.expenseRepo.create(
+          Expense(
+            id: '',
+            groupId: groupId,
+            payerParticipantId: owner.id,
+            amountCents: 1000,
+            currencyCode: 'SAR',
+            title: 'Expense',
+            date: now,
+            splitType: SplitType.equal,
+            splitShares: {owner.id: 1000},
+            createdAt: now,
+            updatedAt: now,
+            imagePath: photo.path,
+          ),
+        );
+      }
+
+      await insert(archived, oldPhoto);
+      await service.groupRepo.archive(archived);
+      await insert(active, activePhoto);
+
+      Future<BackupImportPreview> exportAndRead() async {
+        final zip = await service.exportFullZip();
+        return service
+            .parsePackageBytes(zip.bytes, fileName: zip.fileName)
+            .preview!;
+      }
+
+      Future<BackupImportResult> replace(BackupImportPreview preview) =>
+          service.importBackup(
+            data: preview.data,
+            mode: BackupImportMode.replaceLocal,
+            fromZip: preview.fromZip,
+            zipReceipts: preview.zipReceipts,
+            omittedReceipts: preview.omittedReceipts,
+            receiptCompletenessKnown: preview.receiptCompletenessKnown,
+            restoreArchivedAt: true,
+          );
+
+      final partial = await exportAndRead();
+      expect(
+        partial.data.groups.map((group) => group.id),
+        unorderedEquals([active, archived]),
+      );
+      expect(partial.missingReceipts, 1);
+      await expectLater(replace(partial), throwsFormatException);
+      expect(await service.groupRepo.getById(archived), isNotNull);
+      expect(await oldPhoto.readAsBytes(), [1, 2, 3]);
+
+      await activePhoto.writeAsBytes([4, 5, 6]);
+      final selected = await service.exportFullZip(groupIds: {active});
+      final selectedPreview = service
+          .parsePackageBytes(selected.bytes)
+          .preview!;
+      await expectLater(replace(selectedPreview), throwsFormatException);
+      final complete = await exportAndRead();
+      expect(complete.missingReceipts, 0);
+      await expectLater(
+        service.importBackup(
+          data: complete.data,
+          mode: BackupImportMode.replaceLocal,
+          fromZip: true,
+          receiptCompletenessKnown: false,
+          zipReceipts: complete.zipReceipts,
+          restoreArchivedAt: true,
+        ),
+        throwsFormatException,
+      );
+      expect((await replace(complete)).hasFailures, isFalse);
+      final archivedGroup =
+          (await service.groupRepo.watchArchived().first).single;
+      expect(archivedGroup.name, 'Archived history');
+      final restored = (await service.expenseRepo.getByGroupId(
+        archivedGroup.id,
+      )).single;
+      expect(await File(restored.effectiveImageUrls.single).readAsBytes(), [
+        1,
+        2,
+        3,
+      ]);
+      final recordsOnly = await service.importBackup(
+        data: complete.data,
+        mode: BackupImportMode.replaceLocal,
+        fromZip: true,
+        zipReceipts: complete.zipReceipts,
+        restoreReceipts: false,
+        restoreArchivedAt: true,
+      );
+      expect(recordsOnly.hasFailures, isFalse);
+      final records = await service.expenseRepo.getAll();
+      expect(records, hasLength(2));
+      expect(
+        records.every((expense) => expense.effectiveImageUrls.isEmpty),
+        isTrue,
+      );
+    },
+  );
 
   group('parseBackupJson', () {
     test('returns error for invalid JSON', () {

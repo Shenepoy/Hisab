@@ -5,7 +5,7 @@ class GroupCurrencyHasHistory implements Exception {
 }
 
 abstract class IGroupRepository {
-  Future<List<Group>> getAll();
+  Future<List<Group>> getAll({bool includeArchived = false});
   Stream<List<Group>> watchAll();
   Stream<List<Group>> watchArchived();
   Future<Group?> getById(String id);

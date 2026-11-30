@@ -14,9 +14,11 @@ class PowerSyncGroupRepository implements IGroupRepository {
       "archived_at IS NOT NULL AND archived_at != ''";
 
   @override
-  Future<List<Group>> getAll() async {
+  Future<List<Group>> getAll({bool includeArchived = false}) async {
     final rows = await localWriteContext(_db).getAll(
-      'SELECT * FROM groups WHERE $_activeGroupsWhere ORDER BY updated_at DESC',
+      includeArchived
+          ? 'SELECT * FROM groups ORDER BY updated_at DESC'
+          : 'SELECT * FROM groups WHERE $_activeGroupsWhere ORDER BY updated_at DESC',
     );
     return rows.map(_groupFromRow).toList();
   }

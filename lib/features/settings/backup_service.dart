@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:powersync/powersync.dart';
@@ -30,10 +31,12 @@ class BackupExportResult {
     required this.bytes,
     required this.fileName,
     required this.mimeHint,
+    this.warnings = const [],
   });
   final Uint8List bytes;
   final String fileName;
   final String mimeHint;
+  final List<String> warnings;
 }
 
 class BackupImportPreview {
@@ -45,6 +48,8 @@ class BackupImportPreview {
     this.fromZip = false,
     this.zipReceipts = const {},
     this.missingReceipts = 0,
+    this.omittedReceipts = 0,
+    this.receiptCompletenessKnown = true,
   });
   final BackupData data;
   final int schemaVersion;
@@ -53,6 +58,8 @@ class BackupImportPreview {
   final bool fromZip;
   final Map<String, Uint8List> zipReceipts;
   final int missingReceipts;
+  final int omittedReceipts;
+  final bool receiptCompletenessKnown;
 }
 
 class BackupImportResult {
@@ -194,6 +201,10 @@ class BackupService {
       }
     }
     final receiptMap = await collectLocalReceiptFiles(localPaths);
+    final missingReceipts = localPaths
+        .toSet()
+        .difference(receiptMap.keys.toSet())
+        .length;
     final rewrittenExpenses = backup.expenses.map((e) {
       final newPaths = <String>[];
       for (final path in e.effectiveImageUrls) {
@@ -252,6 +263,7 @@ class BackupService {
         'expenses': rewrittenExpenses.length,
         'tags': backup.expenseTags.length,
         'receipts': receiptMap.length,
+        'missingReceipts': missingReceipts,
       },
     });
     final html = buildBackupHtmlReport(
@@ -274,6 +286,9 @@ class BackupService {
       bytes: bytes,
       fileName: 'hisab_backup_${_stamp()}.zip',
       mimeHint: 'application/zip',
+      warnings: missingReceipts > 0
+          ? const ['backup_warning_missing_receipts']
+          : const [],
     );
   }
 
@@ -292,10 +307,9 @@ class BackupService {
           return BackupPackageParse(errorMessageKey: parsed.errorMessageKey);
         }
         final warnings = [...parsed.warnings];
-        final missingReceipts = _missingReceiptCount(
-          parsed.data!,
-          decoded.receipts,
-        );
+        final missingReceipts =
+            _missingReceiptCount(parsed.data!, decoded.receipts) +
+            (decoded.omittedReceipts ?? 0);
         if (missingReceipts > 0)
           warnings.add('backup_warning_incomplete_receipts');
         if (decoded.receipts.isEmpty) {
@@ -309,6 +323,8 @@ class BackupService {
             receiptCount: decoded.receipts.length,
             fromZip: true,
             zipReceipts: decoded.receipts,
+            omittedReceipts: decoded.omittedReceipts ?? 0,
+            receiptCompletenessKnown: decoded.omittedReceipts != null,
             missingReceipts: missingReceipts,
           ),
         );
@@ -344,6 +360,9 @@ class BackupService {
     required BackupImportMode mode,
     Map<String, Uint8List> zipReceipts = const {},
     bool fromZip = false,
+    int omittedReceipts = 0,
+    bool receiptCompletenessKnown = true,
+    bool restoreReceipts = true,
     BackupProgress? onProgress,
     required bool restoreArchivedAt,
   }) async {
@@ -362,7 +381,7 @@ class BackupService {
           await _importOneGroup(
             g,
             data,
-            zipReceipts: zipReceipts,
+            zipReceipts: restoreReceipts ? zipReceipts : const {},
             restoreArchivedAt: restoreArchivedAt,
             stagedReceipts: replacing ? stagedReceipts : null,
           );
@@ -391,16 +410,37 @@ class BackupService {
           'Cannot replace local data with an empty backup',
         );
       }
-      if (fromZip && _missingReceiptCount(data, zipReceipts) > 0) {
+      if (omittedReceipts > 0 ||
+          (fromZip && _missingReceiptCount(data, zipReceipts) > 0)) {
         throw const FormatException('Replacement ZIP is missing receipt files');
+      }
+      if (kIsWeb && restoreReceipts && zipReceipts.isNotEmpty) {
+        throw UnsupportedError('Choose a records-only restore on web');
       }
       final oldReceipts = <String>{};
       final BackupImportResult result;
       try {
         result = await runLocalTransaction(db, (tx) async {
+          final groups = await groupRepo.getAll(includeArchived: true);
+          if (!data.canReplaceWorkspace(
+            hasArchivedLists: groups.any((group) => group.isArchived),
+          )) {
+            throw const FormatException(
+              'Backup cannot replace the full workspace',
+            );
+          }
           // Capture only paths owned by the old workspace. The imported files
           // get new names and remain intact when the old files are removed.
-          for (final expense in await expenseRepo.getAll()) {
+          final expenses = await expenseRepo.getAll();
+          if (!receiptCompletenessKnown &&
+              expenses.any(
+                (expense) => expense.effectiveImageUrls.isNotEmpty,
+              )) {
+            throw const FormatException(
+              'Legacy ZIP does not verify receipt completeness',
+            );
+          }
+          for (final expense in expenses) {
             oldReceipts.addAll(
               expense.effectiveImageUrls.where(
                 (path) => !isNetworkImagePath(path),
