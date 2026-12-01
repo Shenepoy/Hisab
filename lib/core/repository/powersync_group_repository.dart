@@ -249,8 +249,14 @@ class PowerSyncGroupRepository implements IGroupRepository {
       final withHistory = await tx.getAll(
         '''SELECT 1 FROM groups
            WHERE id = ? AND upper(trim(currency_code)) <> ?
-             AND EXISTS (SELECT 1 FROM expenses WHERE group_id = groups.id)''',
-        [group.id, data['currency_code']],
+             AND (
+               EXISTS (SELECT 1 FROM expenses WHERE group_id = groups.id)
+               OR EXISTS (SELECT 1 FROM household_balance_reassignments
+                          WHERE group_id = groups.id)
+               OR (trim(settlement_snapshot_json) <> ''
+                   AND settlement_snapshot_json <> ?)
+             )''',
+        [group.id, data['currency_code'], _archiveAutoFreezeMarker],
       );
       if (withHistory.isNotEmpty) throw const GroupCurrencyHasHistory();
       await tx.execute(

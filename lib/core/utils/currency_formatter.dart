@@ -2,7 +2,7 @@ import 'package:intl/intl.dart';
 
 import 'currency_helpers.dart';
 
-/// Format amounts. [amountCents] is in smallest unit (e.g. cents).
+/// Format ledger amounts stored in hundredths of a currency unit.
 /// Uses currency_picker's data for proper symbol, decimal digits, and placement.
 class CurrencyFormatter {
   /// Format with symbol: "$12.34" or "12.34 ﷼" depending on currency.
@@ -55,8 +55,7 @@ class CurrencyFormatter {
   }
 
   static String _formatNumber(int amountCents, int decimalDigits) {
-    final divisor = _divisor(decimalDigits);
-    final amount = amountCents / divisor;
+    final amount = amountCents / 100;
     final formatter = NumberFormat.currency(
       symbol: '',
       decimalDigits: decimalDigits,

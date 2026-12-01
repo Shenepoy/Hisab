@@ -20,6 +20,7 @@ import '../../../core/services/permission_service.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
 import '../../../core/repository/repository_providers.dart';
+import '../../../core/repository/group_repository.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/layout/content_aligned_app_bar.dart';
 import '../../../core/layout/constrained_content.dart';
@@ -554,8 +555,9 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
         id: existingExpenseId,
         groupId: widget.groupId,
         payerParticipantId: payerId,
-        amountCents: amount.toInt(),
+        amountCents: amount.round(),
         currencyCode: _currencyCode,
+        authoredGroupCurrency: _groupCurrencyCode,
         exchangeRate: exchangeRate,
         baseAmountCents: baseAmountCents,
         title: title,
@@ -625,6 +627,9 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
       didPop = true;
     } catch (e, st) {
       Log.warning('Expense save failed', error: e, stackTrace: st);
+      if (mounted && e is GroupCurrencyHasHistory) {
+        context.showError('expense_group_currency_changed'.tr());
+      }
     } finally {
       if (!didPop && mounted) setState(() => _saving = false);
     }

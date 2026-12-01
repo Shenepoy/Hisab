@@ -108,7 +108,7 @@ void main() {
             ],
             participants: [
               owner.copyWith(groupId: 'first'),
-              owner.copyWith(groupId: 'broken'),
+              owner.copyWith(id: 'broken-owner', groupId: 'broken'),
             ],
             expenses: [
               expense.copyWith(
@@ -116,7 +116,10 @@ void main() {
                 imagePath: 'receipts/first.png',
               ),
               expense.copyWith(
+                id: 'broken-expense',
                 groupId: 'broken',
+                payerParticipantId: 'broken-owner',
+                splitShares: {'broken-owner': 1000},
                 amountCents: receiptWriteFails ? 1000 : 0,
                 imagePath: receiptWriteFails ? 'receipts/new.png' : null,
               ),
@@ -549,7 +552,12 @@ void main() {
         ),
       ];
       final html = buildBackupHtmlReport(
-        backupJson: {'version': 2, 'groups': []},
+        backupJson: {
+          'version': 2,
+          'groups': [
+            {'name': '<tag>'},
+          ],
+        },
         groups: groups,
         expenses: expenses,
         exportedAt: DateTime.utc(2025, 1, 1),
@@ -557,6 +565,8 @@ void main() {
       expect(html, isNot(contains('<script>alert(1)</script>')));
       expect(html, contains('&lt;script&gt;'));
       expect(html, contains('type="application/json"'));
+      expect(html, contains(r'\u003ctag>'));
+      expect(html, isNot(contains('<tag>')));
     });
   });
 

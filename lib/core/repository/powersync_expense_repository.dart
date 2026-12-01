@@ -69,6 +69,21 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
         .map((rows) => rows.isEmpty ? null : _expenseFromRow(rows.first));
   }
 
+  Future<void> _validateCurrency(SqliteReadContext tx, Expense expense) async {
+    final group = await tx.getOptional(
+      'SELECT currency_code FROM groups WHERE id = ?',
+      [expense.groupId],
+    );
+    final current = (group?['currency_code'] as String?)?.trim().toUpperCase();
+    final authored = expense.authoredGroupCurrency?.trim().toUpperCase();
+    if (current == null ||
+        (authored != null && authored != current) ||
+        (current != expense.currencyCode.trim().toUpperCase() &&
+            (expense.baseAmountCents ?? 0) <= 0)) {
+      throw const GroupCurrencyHasHistory();
+    }
+  }
+
   @override
   Future<String> create(Expense expense) async {
     final title = expense.title.trim();
@@ -122,37 +137,40 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
       'updated_at': now,
     };
 
-    await localWriteContext(_db).execute(
-      '''INSERT INTO expenses (id, group_id, payer_participant_id, amount_cents,
+    await runLocalTransaction(_db, (tx) async {
+      await _validateCurrency(tx, expense);
+      await tx.execute(
+        '''INSERT INTO expenses (id, group_id, payer_participant_id, amount_cents,
         currency_code, exchange_rate, base_amount_cents,
         title, description, date, split_type, split_shares_json,
         type, to_participant_id, tag, line_items_json, image_path, image_paths,
         household_split_snapshot_json, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-      [
-        id,
-        expense.groupId,
-        expense.payerParticipantId,
-        expense.amountCents,
-        data['currency_code'],
-        expense.exchangeRate,
-        expense.baseAmountCents,
-        title,
-        expense.description,
-        expense.date.toUtc().toIso8601String(),
-        expense.splitType.name,
-        splitSharesJson,
-        expense.transactionType.name,
-        expense.toParticipantId,
-        expense.tag,
-        lineItemsJson,
-        imagePath,
-        imagePathsJson,
-        householdSplitSnapshotJson,
-        now,
-        now,
-      ],
-    );
+        [
+          id,
+          expense.groupId,
+          expense.payerParticipantId,
+          expense.amountCents,
+          data['currency_code'],
+          expense.exchangeRate,
+          expense.baseAmountCents,
+          title,
+          expense.description,
+          expense.date.toUtc().toIso8601String(),
+          expense.splitType.name,
+          splitSharesJson,
+          expense.transactionType.name,
+          expense.toParticipantId,
+          expense.tag,
+          lineItemsJson,
+          imagePath,
+          imagePathsJson,
+          householdSplitSnapshotJson,
+          now,
+          now,
+        ],
+      );
+    });
     return id;
   }
 
@@ -185,8 +203,10 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
     final imagePathsJson = imagePaths != null ? jsonEncode(imagePaths) : null;
     final currencyCode = expense.currencyCode.trim().toUpperCase();
 
-    await localWriteContext(_db).execute(
-      '''UPDATE expenses SET
+    await runLocalTransaction(_db, (tx) async {
+      await _validateCurrency(tx, expense);
+      await tx.execute(
+        '''UPDATE expenses SET
         title = ?, amount_cents = ?, currency_code = ?,
         exchange_rate = ?, base_amount_cents = ?,
         payer_participant_id = ?,
@@ -194,28 +214,29 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
         type = ?, to_participant_id = ?, tag = ?,
         line_items_json = ?, image_path = ?, image_paths = ?, household_split_snapshot_json = ?, updated_at = ?
       WHERE id = ?''',
-      [
-        title,
-        expense.amountCents,
-        currencyCode,
-        expense.exchangeRate,
-        expense.baseAmountCents,
-        expense.payerParticipantId,
-        expense.description,
-        expense.date.toUtc().toIso8601String(),
-        expense.splitType.name,
-        splitSharesJson,
-        expense.transactionType.name,
-        expense.toParticipantId,
-        expense.tag,
-        lineItemsJson,
-        imagePath,
-        imagePathsJson,
-        householdSplitSnapshotJson,
-        now,
-        expense.id,
-      ],
-    );
+        [
+          title,
+          expense.amountCents,
+          currencyCode,
+          expense.exchangeRate,
+          expense.baseAmountCents,
+          expense.payerParticipantId,
+          expense.description,
+          expense.date.toUtc().toIso8601String(),
+          expense.splitType.name,
+          splitSharesJson,
+          expense.transactionType.name,
+          expense.toParticipantId,
+          expense.tag,
+          lineItemsJson,
+          imagePath,
+          imagePathsJson,
+          householdSplitSnapshotJson,
+          now,
+          expense.id,
+        ],
+      );
+    });
   }
 
   @override

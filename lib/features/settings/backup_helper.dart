@@ -57,6 +57,7 @@ Future<Map<String, dynamic>> exportDataToJson({
 
   return {
     'version': kBackupSchemaVersion,
+    'moneyEncoding': 'hundredths',
     'completeWorkspace': groupIdsFilter == null,
     'exportedAt': DateTime.now().toIso8601String(),
     'groups': groups.map(_groupToMap).toList(),
@@ -583,9 +584,71 @@ class BackupData {
 
   bool canReplaceWorkspace({required bool hasArchivedLists}) =>
       completeWorkspace ?? !hasArchivedLists;
+
+  void validateExpenseIds() {
+    final ids = <String>{};
+    if (expenses.any((expense) => !ids.add(expense.id))) {
+      throw const FormatException('Backup contains duplicate expense IDs');
+    }
+  }
+
+  /// Validate ledger references before a replacement can delete local rows.
+  void validateReplacementReferences() {
+    final groupsById = {for (final group in groups) group.id: group};
+    final participantGroups = {
+      for (final participant in participants)
+        participant.id: participant.groupId,
+    };
+    if (groupsById.length != groups.length ||
+        participantGroups.length != participants.length ||
+        participants.any(
+          (participant) => !groupsById.containsKey(participant.groupId),
+        )) {
+      throw const FormatException(
+        'Backup contains invalid list or participant IDs',
+      );
+    }
+    for (final expense in expenses) {
+      final group = groupsById[expense.groupId];
+      bool belongsToList(String? id) =>
+          participantGroups[id] == expense.groupId;
+      if (group == null ||
+          !belongsToList(expense.payerParticipantId) ||
+          ((expense.toParticipantId != null ||
+                  expense.transactionType == TransactionType.transfer) &&
+              !belongsToList(expense.toParticipantId)) ||
+          !expense.splitShares.keys.every(belongsToList)) {
+        throw const FormatException(
+          'Backup expense has invalid list or participant references',
+        );
+      }
+      validateBackupExpenseCurrency(expense, group);
+    }
+    for (final adjustment in householdReassignments) {
+      if (!groupsById.containsKey(adjustment.groupId) ||
+          participantGroups[adjustment.sourceParticipantId] !=
+              adjustment.groupId ||
+          participantGroups[adjustment.targetParticipantId] !=
+              adjustment.groupId) {
+        throw const FormatException(
+          'Backup reassignment has invalid participants',
+        );
+      }
+    }
+  }
+
   final List<Participant> participants;
   final List<Expense> expenses;
   final List<ExpenseTag> expenseTags;
   final List<HouseholdBalanceReassignment> householdReassignments;
   final List<String> localArchivedGroupIds;
+}
+
+void validateBackupExpenseCurrency(Expense expense, Group group) {
+  if (expense.baseAmountCents == null &&
+      expense.currencyCode != group.currencyCode) {
+    throw const FormatException(
+      'Backup expense is missing its list-currency amount',
+    );
+  }
 }

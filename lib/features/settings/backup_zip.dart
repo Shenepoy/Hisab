@@ -15,9 +15,21 @@ Uint8List encodeBackupZip({
   required String expensesCsv,
   List<LocalReceiptFile> receipts = const [],
 }) {
+  if (receipts.length + 4 > BackupLimits.maxZipEntries) {
+    throw const BackupTooLargeException();
+  }
+  var uncompressedBytes = 0;
+  void countBytes(int size) {
+    uncompressedBytes += size;
+    if (uncompressedBytes > BackupLimits.maxUncompressedZipBytes) {
+      throw const BackupTooLargeException();
+    }
+  }
+
   final archive = Archive();
   void add(String name, String content) {
     final data = utf8.encode(content);
+    countBytes(data.length);
     archive.addFile(ArchiveFile(name, data.length, data));
   }
 
@@ -29,9 +41,13 @@ Uint8List encodeBackupZip({
     final safe = _safeReceiptEntryName(r.relativePath);
     if (safe == null) continue;
     if (r.bytes.length > BackupLimits.maxReceiptBytes) continue;
+    countBytes(r.bytes.length);
     archive.addFile(ArchiveFile(safe, r.bytes.length, r.bytes));
   }
   final encoded = ZipEncoder().encode(archive);
+  if (encoded.length > BackupLimits.maxFileBytes) {
+    throw const BackupTooLargeException();
+  }
   return Uint8List.fromList(encoded);
 }
 

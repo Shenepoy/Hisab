@@ -18,6 +18,9 @@ class Expense {
   final int amountCents;
   final String currencyCode;
 
+  /// The list currency used when calculating the submitted amount.
+  final String? authoredGroupCurrency;
+
   /// Exchange rate from expense currency to group's base currency.
   /// e.g. if expense is 5000 JPY and group is SAR with rate 39.5 JPY per SAR,
   /// [exchangeRate] = 39.5 (meaning 1 SAR = 39.5 JPY).
@@ -63,6 +66,7 @@ class Expense {
     required this.payerParticipantId,
     required this.amountCents,
     required this.currencyCode,
+    this.authoredGroupCurrency,
     this.exchangeRate = 1.0,
     this.baseAmountCents,
     required this.title,
@@ -105,6 +109,7 @@ class Expense {
     String? payerParticipantId,
     int? amountCents,
     String? currencyCode,
+    String? authoredGroupCurrency,
     double? exchangeRate,
     int? baseAmountCents,
     String? title,
@@ -129,6 +134,8 @@ class Expense {
       payerParticipantId: payerParticipantId ?? this.payerParticipantId,
       amountCents: amountCents ?? this.amountCents,
       currencyCode: currencyCode ?? this.currencyCode,
+      authoredGroupCurrency:
+          authoredGroupCurrency ?? this.authoredGroupCurrency,
       exchangeRate: exchangeRate ?? this.exchangeRate,
       baseAmountCents: baseAmountCents ?? this.baseAmountCents,
       title: title ?? this.title,

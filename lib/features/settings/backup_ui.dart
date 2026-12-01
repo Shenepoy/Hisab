@@ -17,29 +17,36 @@ import 'backup_types.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:hisab/core/settings/settings_definitions.dart';
 
-Future<void> runBackupExportFlow(BuildContext context, WidgetRef ref) async {
-  final kind = await showOptionPickerSheet<BackupExportKind>(
-    context,
-    title: 'export_data'.tr(),
-    centerInFullViewport: false,
-    options: [
-      SheetPickerOption(
-        value: BackupExportKind.minimalJson,
-        label: 'export_minimal_json'.tr(),
-        subtitle: 'export_minimal_json_subtitle'.tr(),
-      ),
-      SheetPickerOption(
-        value: BackupExportKind.minimalCsv,
-        label: 'export_minimal_csv'.tr(),
-        subtitle: 'export_minimal_csv_subtitle'.tr(),
-      ),
-      SheetPickerOption(
-        value: BackupExportKind.fullZip,
-        label: 'export_full_zip'.tr(),
-        subtitle: 'export_full_zip_subtitle'.tr(),
-      ),
-    ],
-  );
+Future<void> runBackupExportFlow(
+  BuildContext context,
+  WidgetRef ref, {
+  BackupExportKind? requestedKind,
+  String? groupId,
+}) async {
+  final kind =
+      requestedKind ??
+      await showOptionPickerSheet<BackupExportKind>(
+        context,
+        title: 'export_data'.tr(),
+        centerInFullViewport: false,
+        options: [
+          SheetPickerOption(
+            value: BackupExportKind.minimalJson,
+            label: 'export_minimal_json'.tr(),
+            subtitle: 'export_minimal_json_subtitle'.tr(),
+          ),
+          SheetPickerOption(
+            value: BackupExportKind.minimalCsv,
+            label: 'export_minimal_csv'.tr(),
+            subtitle: 'export_minimal_csv_subtitle'.tr(),
+          ),
+          SheetPickerOption(
+            value: BackupExportKind.fullZip,
+            label: 'export_full_zip'.tr(),
+            subtitle: 'export_full_zip_subtitle'.tr(),
+          ),
+        ],
+      );
   if (kind == null || !context.mounted) return;
 
   final service = BackupService(
@@ -54,16 +61,18 @@ Future<void> runBackupExportFlow(BuildContext context, WidgetRef ref) async {
   );
 
   try {
+    final groupIds = groupId == null ? null : {groupId};
     late final BackupExportResult exported;
     switch (kind) {
       case BackupExportKind.minimalJson:
-        exported = await service.exportMinimalJson();
+        exported = await service.exportMinimalJson(groupIds: groupIds);
         break;
       case BackupExportKind.minimalCsv:
-        exported = await service.exportMinimalCsv();
+        exported = await service.exportMinimalCsv(groupIds: groupIds);
         break;
       case BackupExportKind.fullZip:
         exported = await service.exportFullZip(
+          groupIds: groupIds,
           locale: context.locale.languageCode,
         );
         break;
@@ -90,6 +99,43 @@ Future<void> runBackupExportFlow(BuildContext context, WidgetRef ref) async {
       }
     } else {
       context.showToast('export_cancelled'.tr());
+    }
+  } on BackupTooLargeException {
+    if (!context.mounted) return;
+    context.showError('backup_export_too_large'.tr());
+    final groups = groupId == null
+        ? await service.groupRepo.getAll(includeArchived: true)
+        : null;
+    if (!context.mounted) return;
+    final options =
+        <SheetPickerOption<({BackupExportKind kind, String? groupId})>>[
+          if (kind == BackupExportKind.fullZip)
+            SheetPickerOption(
+              value: (kind: BackupExportKind.minimalJson, groupId: groupId),
+              label: 'export_minimal_json'.tr(),
+              subtitle: 'export_minimal_json_subtitle'.tr(),
+            ),
+          if (groups != null && groups.length > 1)
+            for (final group in groups)
+              SheetPickerOption(
+                value: (kind: kind, groupId: group.id),
+                label: group.name,
+              ),
+        ];
+    if (options.isEmpty) return;
+    final selected = await showOptionPickerSheet(
+      context,
+      title: 'backup_export_options'.tr(),
+      centerInFullViewport: false,
+      options: options,
+    );
+    if (selected != null && context.mounted) {
+      await runBackupExportFlow(
+        context,
+        ref,
+        requestedKind: selected.kind,
+        groupId: selected.groupId,
+      );
     }
   } catch (e, st) {
     Log.warning('Backup export failed', error: e, stackTrace: st);
@@ -207,7 +253,9 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
     final confirmKey = mode == BackupImportMode.replaceLocal
         ? (recordsOnly
               ? 'import_confirm_replace_records_only'
-              : 'import_confirm_replace')
+              : preview.fromZip
+              ? 'import_confirm_replace'
+              : 'import_confirm_replace_json')
         : 'import_confirm_add';
     final confirmed = await showConfirmSheet(
       context,
@@ -240,17 +288,32 @@ Future<void> runBackupImportFlow(BuildContext context, WidgetRef ref) async {
         await ref
             .read(settings.provider(homeListPinnedIdsSettingDef).notifier)
             .set('');
+        final previousTarget =
+            settings.controller.get(scannerDefaultGroupIdSettingDef) as String?;
+        await settings.controller.set(
+          scannerDefaultGroupIdSettingDef,
+          result.restoredGroupIds[previousTarget] ?? '',
+        );
       }
     }
     if (!context.mounted) return;
-    if (result.hasFailures) {
-      context.showError(
-        'import_partial_failed'.tr(
-          namedArgs: {
-            'ok': '${result.succeededGroups}',
-            'fail': result.failedGroups.join(', '),
-          },
-        ),
+    if (result.hasFailures || result.failedReceipts > 0) {
+      context.showToast(
+        [
+          if (result.hasFailures)
+            'import_partial_failed'.tr(
+              namedArgs: {
+                'ok': result.succeededGroups.toString(),
+                'fail': result.failedGroups.join(', '),
+              },
+            )
+          else
+            'import_success'.tr(),
+          if (result.failedReceipts > 0)
+            'import_receipts_skipped'.tr(
+              namedArgs: {'count': result.failedReceipts.toString()},
+            ),
+        ].join('\n\n'),
       );
     } else {
       context.showSuccess('import_success'.tr());

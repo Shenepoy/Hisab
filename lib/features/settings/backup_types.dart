@@ -6,6 +6,10 @@ class LocalReceiptFile {
   final Uint8List bytes;
 }
 
+class BackupTooLargeException extends FormatException {
+  const BackupTooLargeException() : super('Backup exceeds the export limit');
+}
+
 enum BackupExportKind { minimalJson, minimalCsv, fullZip }
 
 enum BackupImportMode { addCopies, replaceLocal }

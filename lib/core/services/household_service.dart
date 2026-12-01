@@ -97,6 +97,37 @@ class HouseholdSplitSnapshot {
 
 /// Shared household-tree calculations used by balances, settlement and UI.
 class HouseholdService {
+  /// Distributes the absolute balance, then applies its sign to every branch.
+  static Map<String, int> allocateBalance(
+    int balance,
+    Map<String, int> weights,
+  ) {
+    if (weights.isEmpty) return const {};
+    final size = BigInt.from(weights.values.fold<int>(0, (a, b) => a + b));
+    final magnitude = BigInt.from(balance).abs();
+    final parts = <String, int>{};
+    final remainders = <({String id, BigInt remainder})>[];
+    var allocated = 0;
+    for (final entry in weights.entries) {
+      final weighted = magnitude * BigInt.from(entry.value);
+      final part = (weighted ~/ size).toInt();
+      parts[entry.key] = part;
+      allocated += part;
+      remainders.add((id: entry.key, remainder: weighted % size));
+    }
+    remainders.sort((a, b) {
+      final order = b.remainder.compareTo(a.remainder);
+      return order == 0 ? a.id.compareTo(b.id) : order;
+    });
+    for (final part in remainders.take(magnitude.toInt() - allocated)) {
+      parts[part.id] = parts[part.id]! + 1;
+    }
+    if (balance < 0) {
+      return parts.map((id, part) => MapEntry(id, -part));
+    }
+    return parts;
+  }
+
   const HouseholdService._();
 
   static Map<String, Participant> _byId(List<Participant> participants) => {

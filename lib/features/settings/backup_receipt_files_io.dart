@@ -12,7 +12,7 @@ Future<Map<String, LocalReceiptFile>> collectLocalReceiptFiles(
   Iterable<String> localPaths,
 ) async {
   final out = <String, LocalReceiptFile>{};
-  var i = 0;
+  var totalBytes = 0;
   for (final path in localPaths) {
     if (isNetworkImagePath(path)) continue;
     if (path.isEmpty || out.containsKey(path)) continue;
@@ -24,11 +24,22 @@ Future<Map<String, LocalReceiptFile>> collectLocalReceiptFiles(
     if (!const {'.jpg', '.jpeg', '.png', '.webp', '.gif'}.contains(ext)) {
       continue;
     }
-    final bytes = await file.readAsBytes();
-    i++;
+    if (totalBytes + len > BackupLimits.maxUncompressedZipBytes ||
+        out.length + 5 > BackupLimits.maxZipEntries) {
+      throw const BackupTooLargeException();
+    }
+    final bytes = await file
+        .openRead(0, BackupLimits.maxReceiptBytes + 1)
+        .fold(BytesBuilder(), (buffer, bytes) => buffer..add(bytes));
+    if (bytes.length == 0 || bytes.length > BackupLimits.maxReceiptBytes)
+      continue;
+    totalBytes += bytes.length;
+    if (totalBytes > BackupLimits.maxUncompressedZipBytes) {
+      throw const BackupTooLargeException();
+    }
     out[path] = LocalReceiptFile(
-      relativePath: 'receipts/$i$ext',
-      bytes: Uint8List.fromList(bytes),
+      relativePath: 'receipts/${out.length + 1}$ext',
+      bytes: bytes.takeBytes(),
     );
   }
   return out;

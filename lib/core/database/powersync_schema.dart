@@ -3,6 +3,10 @@ import 'package:powersync/powersync.dart';
 /// Local SQLite schema managed by PowerSync (used as a local DB engine).
 /// Includes legacy queue tables so existing databases can be upgraded safely.
 const schema = Schema([
+  Table.localOnly('local_backup_restore_aliases', [
+    Column.text('kind'),
+    Column.text('current_id'),
+  ]),
   Table('groups', [
     Column.text('name'),
     Column.text('currency_code'),
