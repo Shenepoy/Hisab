@@ -13,3 +13,5 @@ Future<String> writeReceiptBytesToAppStorage(
 }
 
 Future<void> clearReceiptAppStorage() async {}
+
+Future<void> deleteUncommittedReceipt(String localPath) async {}

@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
 
+import '../../../core/database/database_providers.dart';
+import '../../../core/database/local_transaction.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
 import '../../../core/layout/content_aligned_app_bar.dart';
@@ -2249,10 +2251,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     );
     if (ok == true && context.mounted) {
       try {
-        await _preserveHouseholdOnParticipantRemoval(ref, groupId, participant);
-        await ref
-            .read(participantRepositoryProvider)
-            .archive(groupId, participant.id);
+        await _archiveParticipantWithHousehold(ref, groupId, participant.id);
         ref.invalidate(participantsByGroupProvider(groupId));
         await fireCelebration(
           ref,
@@ -2306,6 +2305,18 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     return false;
   }
 
+  Future<void> _archiveParticipantWithHousehold(
+    WidgetRef ref,
+    String groupId,
+    String participantId,
+  ) => runLocalTransaction(ref.read(powerSyncDatabaseProvider), (_) async {
+    final repo = ref.read(participantRepositoryProvider);
+    final participant = await repo.getById(participantId);
+    if (participant == null || participant.leftAt != null) return;
+    await _preserveHouseholdOnParticipantRemoval(ref, groupId, participant);
+    await repo.archive(groupId, participantId);
+  });
+
   /// Promote a removed parent’s direct branches and carry its unresolved net
   /// balance to those branches before the participant is archived.  This is
   /// intentionally done before the membership/archive RPC so the local and
@@ -2353,15 +2364,12 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
         for (final child in children)
           child.id: HouseholdService.subtreeSize(child.id, allParticipants),
       };
-      final totalWeight = weights.values.fold<int>(0, (a, b) => a + b);
-      var assigned = 0;
-      for (var i = 0; i < children.length; i++) {
-        final child = children[i];
-        final amount = i == children.length - 1
-            ? parentBalance.balanceCents - assigned
-            : (parentBalance.balanceCents * weights[child.id]! / totalWeight)
-                  .round();
-        assigned += amount;
+      final amounts = HouseholdService.allocateBalance(
+        parentBalance.balanceCents,
+        weights,
+      );
+      for (final child in children) {
+        final amount = amounts[child.id]!;
         await ref
             .read(householdBalanceReassignmentRepositoryProvider)
             .create(
@@ -2400,22 +2408,9 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     if (ok == true && context.mounted) {
       try {
         // Load expenses from DB so we know if this participant is used (archive vs delete).
-        List<Expense> expenses;
-        try {
-          expenses = await ref
-              .read(expenseRepositoryProvider)
-              .getByGroupId(groupId);
-          Log.info(
-            'Remove participant: expenses loaded count=${expenses.length}',
-          );
-        } catch (e, st) {
-          Log.warning(
-            'Remove participant: failed to load expenses',
-            error: e,
-            stackTrace: st,
-          );
-          expenses = <Expense>[];
-        }
+        final expenses = await ref
+            .read(expenseRepositoryProvider)
+            .getByGroupId(groupId);
         if (!context.mounted) return;
         Log.info(
           'Remove participant: groupId=$groupId participantId=${participant.id} name="${participant.name}" userId=${participant.userId} '
@@ -2453,37 +2448,12 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
               r.sourceParticipantId == participant.id ||
               r.targetParticipantId == participant.id,
         );
-        if (children.isNotEmpty && participant.leftAt == null) {
-          await _preserveHouseholdOnParticipantRemoval(
-            ref,
-            groupId,
-            participant,
-          );
-        }
-        Log.info(
-          'Remove participant: usedInExpenses=$usedInExpenses -> ${usedInExpenses ? "archive" : "delete"}',
-        );
-        // Household roots are retained so historical expenses keep the
-        // original name. Promote direct children before marking the parent as
-        // left; this keeps the directory valid for future expenses.
-        // The helper above already promoted direct branches.  Keep the
-        // fallback for a participant that was already archived or when the
-        // group is not in household mode.
-        if (children.isNotEmpty && participant.leftAt != null) {
-          for (final child in children) {
-            await ref
-                .read(participantRepositoryProvider)
-                .update(child.copyWith(clearParentParticipantId: true));
-          }
-        }
         if (usedInExpenses ||
             children.isNotEmpty ||
             referencedByReassignment ||
             participant.leftAt != null ||
             participant.unnamedDependentCount > 0) {
-          await ref
-              .read(participantRepositoryProvider)
-              .archive(groupId, participant.id);
+          await _archiveParticipantWithHousehold(ref, groupId, participant.id);
           ref.invalidate(participantsByGroupProvider(groupId));
           await fireCelebration(
             ref,
@@ -2665,21 +2635,6 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
     if (ok == true && context.mounted) {
       try {
         final participantId = member.participantId;
-        if (participantId != null) {
-          final participant = await ref
-              .read(participantRepositoryProvider)
-              .getById(participantId);
-          if (participant != null) {
-            // The kick RPC archives the linked participant.  Reparent and
-            // carry any unresolved household balance first so the server
-            // never exposes an archived parent with dangling active branches.
-            await _preserveHouseholdOnParticipantRemoval(
-              ref,
-              groupId,
-              participant,
-            );
-          }
-        }
         await ref
             .read(groupMemberRepositoryProvider)
             .kickMember(groupId, member.id);

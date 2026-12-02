@@ -58,8 +58,8 @@ Connect.
     bash scripts/run_release_checks.sh
     flutter test
 
-Stable `vX.Y.Z` tags build signed FOSS APKs and create a draft release.
-Preview `vX.Y.Z-test` tags run checks and create an empty draft prerelease;
+Stable `vYY.MM.N` tags build signed FOSS APKs and create a draft release.
+Preview `vYY.MM.N-test` tags run checks and create an empty draft prerelease;
 they never build a release APK. Publish a stable draft only after checking
 the generated artifacts and localized static pages.
 
@@ -68,8 +68,13 @@ application and that `bash scripts/ci/assert_offline_only.sh` passes.
 
 ## Versioning
 
-Update pubspec.yaml with an increasing marketing.build version such as
-1.0.0+1, then tag the release according to the repository policy.
+Set `version` in `pubspec.yaml` to `YY.MM.N+BUILD`, for example
+`26.12.0+122`. Use the two-digit release year and zero-padded month. Start the
+monthly release counter at `0` and increment it for each new version in
+that month. Increment `BUILD` across month and year boundaries.
+
+Tag a stable release as `v26.12.0` or a test release as
+`v26.12.0-test`. Each new test release uses a new base version.
 
 ## Data safety
 

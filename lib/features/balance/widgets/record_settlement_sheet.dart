@@ -71,6 +71,7 @@ Future<bool> showRecordSettlementSheet(
         payerParticipantId: settlement.fromParticipantId,
         amountCents: settlement.amountCents,
         currencyCode: currencyCode,
+        authoredGroupCurrency: currencyCode,
         // Do not wrap names in bidi isolates here — this title is persisted.
         title: 'settlement_expense_title'.tr(
           namedArgs: {'from': fromName, 'to': toName},

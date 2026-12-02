@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 import 'package:powersync/powersync.dart';
 
 import 'package:hisab/core/database/powersync_schema.dart' as ps;
+import 'package:hisab/core/repository/group_repository.dart';
 import 'package:hisab/core/repository/powersync_repository.dart';
 import 'package:hisab/domain/domain.dart';
 
@@ -131,6 +132,36 @@ void main() {
       final expense = await expenses().getById(expenseId);
       expect(expense?.title, 'Lunch');
       expect(expense?.amountCents, 1000);
+    });
+
+    test('preserves local group currency after recording an expense', () async {
+      if (!powerSyncAvailable) return;
+
+      final groupId = await groups().create('History', 'USD');
+      final owner = (await participants().getByGroupId(groupId)).single;
+      final now = DateTime.now();
+      final expenseId = await expenses().create(
+        Expense(
+          id: '',
+          groupId: groupId,
+          payerParticipantId: owner.id,
+          amountCents: 1000,
+          currencyCode: 'USD',
+          title: 'Lunch',
+          date: now,
+          splitType: SplitType.equal,
+          splitShares: {owner.id: 1000},
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final group = (await groups().getById(groupId))!;
+      await expectLater(
+        groups().update(group.copyWith(currencyCode: 'JPY')),
+        throwsA(isA<GroupCurrencyHasHistory>()),
+      );
+      expect((await groups().getById(groupId))?.currencyCode, 'USD');
+      expect((await expenses().getById(expenseId))?.amountCents, 1000);
     });
 
     test('reopens without dropping legacy tables or rows', () async {

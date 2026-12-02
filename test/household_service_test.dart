@@ -48,6 +48,22 @@ Expense _transfer() => Expense(
 );
 
 void main() {
+  test('branch rounding conserves credit or debt without reversing a sign', () {
+    const weights = {'d': 1, 'b': 1, 'c': 1, 'a': 1};
+    expect(HouseholdService.allocateBalance(2, weights), {
+      'a': 1,
+      'b': 1,
+      'c': 0,
+      'd': 0,
+    });
+    expect(HouseholdService.allocateBalance(-2, weights), {
+      'a': -1,
+      'b': -1,
+      'c': 0,
+      'd': 0,
+    });
+  });
+
   test('recursive roots and subtree sizes include unnamed dependents', () {
     final participants = [
       _participant('a', unnamed: 2),

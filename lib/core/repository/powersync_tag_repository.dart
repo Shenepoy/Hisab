@@ -11,15 +11,14 @@ class PowerSyncTagRepository implements ITagRepository {
 
   @override
   Future<List<ExpenseTag>> getAll() async {
-    final rows = await _db.getAll(
-      'SELECT * FROM expense_tags ORDER BY label ASC',
-    );
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM expense_tags ORDER BY label ASC');
     return rows.map(_tagFromRow).toList();
   }
 
   @override
   Future<List<ExpenseTag>> getByGroupId(String groupId) async {
-    final rows = await _db.getAll(
+    final rows = await localWriteContext(_db).getAll(
       'SELECT * FROM expense_tags WHERE group_id = ? ORDER BY label ASC',
       [groupId],
     );
@@ -46,9 +45,8 @@ class PowerSyncTagRepository implements ITagRepository {
 
   @override
   Future<ExpenseTag?> getById(String id) async {
-    final rows = await _db.getAll('SELECT * FROM expense_tags WHERE id = ?', [
-      id,
-    ]);
+    final rows = await localWriteContext(_db)
+        .getAll('SELECT * FROM expense_tags WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
     return _tagFromRow(rows.first);
   }
@@ -85,7 +83,7 @@ class PowerSyncTagRepository implements ITagRepository {
       'updated_at': now,
     };
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'INSERT INTO expense_tags (id, group_id, label, icon_name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [id, groupId, trimmedLabel, trimmedIcon, normalizedColor, now, now],
     );
@@ -109,7 +107,7 @@ class PowerSyncTagRepository implements ITagRepository {
     }
     final now = _nowIso();
 
-    await _db.execute(
+    await localWriteContext(_db).execute(
       'UPDATE expense_tags SET label = ?, icon_name = ?, color = ?, updated_at = ? WHERE id = ?',
       [trimmedLabel, trimmedIcon, normalizedColor, now, tag.id],
     );
@@ -117,6 +115,7 @@ class PowerSyncTagRepository implements ITagRepository {
 
   @override
   Future<void> delete(String id) async {
-    await _db.execute('DELETE FROM expense_tags WHERE id = ?', [id]);
+    await localWriteContext(_db)
+        .execute('DELETE FROM expense_tags WHERE id = ?', [id]);
   }
 }

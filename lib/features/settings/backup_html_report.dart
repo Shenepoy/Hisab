@@ -12,7 +12,9 @@ String buildBackupHtmlReport({
   String locale = 'en',
   List<ExpenseTag> expenseTags = const [],
 }) {
-  final embed = const JsonEncoder().convert(backupJson);
+  final embed = const JsonEncoder()
+      .convert(backupJson)
+      .replaceAll('<', r'\u003c');
   final tagsByGroup = <String, List<ExpenseTag>>{};
   for (final t in expenseTags) {
     tagsByGroup.putIfAbsent(t.groupId, () => []).add(t);

@@ -163,13 +163,17 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: foss-symbols
-          retention-days: 7
+          if-no-files-found: error
+          retention-days: 90
           path: build/app/outputs/symbols/
 
   github-release:
     name: GitHub Release
     if: ${{ needs.classify.outputs.kind == 'stable' }}
     needs: [classify, build-foss]
+    concurrency:
+      group: foss-release-assets-${{ needs.classify.outputs.app_ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -181,21 +185,22 @@ jobs:
           ref: ${{ needs.classify.outputs.app_ref }}
           persist-credentials: false
 
+      - name: Checkout release tooling from this workflow
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
       - name: Download APKs
         uses: actions/download-artifact@v8
         with:
           name: foss-apk
 
-      - name: Write APK checksums
+      - name: Write update metadata
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          apks=(app-*-foss-release.apk)
-          if (( ${#apks[@]} == 0 )); then
-            echo "No FOSS APKs were downloaded" >&2
-            exit 1
-          fi
-          sha256sum "${apks[@]}" > SHA256SUMS
           python3 - <<'PY'
           import json, pathlib, re
           text = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
@@ -212,6 +217,34 @@ jobs:
           )
           PY
 
+      - name: Clear failed FOSS uploads on this draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.classify.outputs.app_ref }}
+        run: |
+          set -euo pipefail
+          if ! release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,databaseId); then
+            # The creation action handles new tags.
+            exit 0
+          fi
+          if [[ "$(jq -r .isDraft <<< "$release")" != true ]]; then
+            exit 0
+          fi
+          release_id=$(jq -r .databaseId <<< "$release")
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          assets=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" \
+            --jq '.[] | select(.state == "starter" and .size == 0) | [.id, .name] | @tsv')
+          while IFS=$'\t' read -r asset_id name; do
+            # Cloud owns the combined manifest once it has been uploaded.
+            # Starter assets carry no data and are left by failed uploads.
+            case "$name" in
+              app-armeabi-v7a-foss-release.apk|app-arm64-v8a-foss-release.apk|app-x86_64-foss-release.apk|SHA256SUMS|update.json)
+                [[ "$asset_id" =~ ^[0-9]+$ ]]
+                gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+                ;;
+            esac
+          done <<< "$assets"
+
       - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
@@ -219,13 +252,21 @@ jobs:
           draft: true
           prerelease: false
           generate_release_notes: true
+          # Cloud adds its hashes to this manifest. A public retry may only
+          # fill missing assets, including when the release is already public.
+          overwrite_files: false
           fail_on_unmatched_files: true
           files: |
             app-armeabi-v7a-foss-release.apk
             app-arm64-v8a-foss-release.apk
             app-x86_64-foss-release.apk
-            SHA256SUMS
             update.json
+
+      - name: Record checksums of the retained APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.classify.outputs.app_ref }}
+        run: bash release-tools/scripts/ci/record_foss_apk_checksums.sh "$RELEASE_TAG"
 
   preview-release:
     name: Preview Release

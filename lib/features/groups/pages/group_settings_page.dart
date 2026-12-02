@@ -21,6 +21,7 @@ import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
+import '../../../core/repository/group_repository.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/services/settle_up_service.dart';
@@ -734,6 +735,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       onSelect: (Currency currency) async {
         if (currency.code == group.currencyCode) return;
         if (!sheetContext.mounted) return;
+        if (expensesAsync.asData?.value.isNotEmpty ?? false) {
+          sheetContext.showError('group_currency_has_history'.tr());
+          return;
+        }
 
         try {
           await _withSaving(() async {
@@ -756,7 +761,12 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         } catch (e, st) {
           Log.warning('Currency change failed', error: e, stackTrace: st);
           if (sheetContext.mounted) {
-            sheetContext.showError('generic_error'.tr());
+            sheetContext.showError(
+              (e is GroupCurrencyHasHistory
+                      ? 'group_currency_has_history'
+                      : 'generic_error')
+                  .tr(),
+            );
           }
         }
       },

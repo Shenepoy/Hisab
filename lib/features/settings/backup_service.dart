@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:powersync/powersync.dart';
 
+import '../../core/database/local_transaction.dart';
 import '../../core/receipt/receipt_storage.dart';
 import '../../core/receipt/receipt_utils.dart';
 import '../../core/repository/expense_repository.dart';
@@ -16,6 +18,7 @@ import '../../core/repository/household_balance_reassignment_repository.dart';
 import '../../domain/domain.dart';
 import 'backup_csv.dart';
 import 'backup_helper.dart';
+import 'backup_limits.dart';
 import 'backup_html_report.dart';
 import 'backup_receipt_files.dart';
 import 'backup_types.dart';
@@ -29,10 +32,12 @@ class BackupExportResult {
     required this.bytes,
     required this.fileName,
     required this.mimeHint,
+    this.warnings = const [],
   });
   final Uint8List bytes;
   final String fileName;
   final String mimeHint;
+  final List<String> warnings;
 }
 
 class BackupImportPreview {
@@ -43,6 +48,9 @@ class BackupImportPreview {
     this.receiptCount = 0,
     this.fromZip = false,
     this.zipReceipts = const {},
+    this.missingReceipts = 0,
+    this.omittedReceipts = 0,
+    this.receiptCompletenessKnown = true,
   });
   final BackupData data;
   final int schemaVersion;
@@ -50,16 +58,41 @@ class BackupImportPreview {
   final int receiptCount;
   final bool fromZip;
   final Map<String, Uint8List> zipReceipts;
+  final int missingReceipts;
+  final int omittedReceipts;
+  final bool receiptCompletenessKnown;
 }
 
 class BackupImportResult {
   const BackupImportResult({
     required this.succeededGroups,
     required this.failedGroups,
+    this.restoredGroupIds = const {},
+    this.failedReceipts = 0,
   });
   final int succeededGroups;
   final List<String> failedGroups;
+  final int failedReceipts;
+  final Map<String, String> restoredGroupIds;
   bool get hasFailures => failedGroups.isNotEmpty;
+}
+
+Uint8List? _backupReceipt(Map<String, Uint8List> receipts, String reference) {
+  final key = reference.startsWith('receipts/')
+      ? reference
+      : 'receipts/${reference.split('/').last}';
+  final bytes = receipts[key] ?? receipts[reference];
+  return bytes == null || bytes.isEmpty ? null : bytes;
+}
+
+int _missingReceiptCount(BackupData data, Map<String, Uint8List> receipts) {
+  final references = {
+    for (final expense in data.expenses)
+      ...expense.effectiveImageUrls.where((path) => !isNetworkImagePath(path)),
+  };
+  return references
+      .where((path) => _backupReceipt(receipts, path) == null)
+      .length;
 }
 
 class BackupPackageParse {
@@ -99,23 +132,34 @@ class BackupService {
     );
   }
 
+  Future<Map<String, dynamic>> _readBackup(Set<String>? groupIds) =>
+      runLocalTransaction(
+        db,
+        (_) => exportDataToJson(
+          groupRepo: groupRepo,
+          participantRepo: participantRepo,
+          expenseRepo: expenseRepo,
+          tagRepo: tagRepo,
+          householdReassignmentRepo: householdReassignmentRepo,
+          groupIdsFilter: groupIds,
+        ),
+      );
+
   Future<BackupExportResult> exportMinimalJson({
     Set<String>? groupIds,
     BackupProgress? onProgress,
   }) async {
     onProgress?.call('export_building', 0.2);
-    final data = await exportDataToJson(
-      groupRepo: groupRepo,
-      participantRepo: participantRepo,
-      expenseRepo: expenseRepo,
-      tagRepo: tagRepo,
-      householdReassignmentRepo: householdReassignmentRepo,
-      groupIdsFilter: groupIds,
-    );
+    final data = await _readBackup(groupIds);
     onProgress?.call('export_building', 0.8);
     final json = const JsonEncoder.withIndent('  ').convert(data);
+    final bytes = Uint8List.fromList(utf8.encode(json));
+    if (bytes.length > BackupLimits.maxFileBytes) {
+      throw const BackupTooLargeException();
+    }
+    _parseExportData(json);
     return BackupExportResult(
-      bytes: Uint8List.fromList(utf8.encode(json)),
+      bytes: bytes,
       fileName: 'hisab_export_${_stamp()}.json',
       mimeHint: 'application/json',
     );
@@ -126,15 +170,8 @@ class BackupService {
     BackupProgress? onProgress,
   }) async {
     onProgress?.call('export_building', 0.2);
-    final data = await exportDataToJson(
-      groupRepo: groupRepo,
-      participantRepo: participantRepo,
-      expenseRepo: expenseRepo,
-      tagRepo: tagRepo,
-      householdReassignmentRepo: householdReassignmentRepo,
-      groupIdsFilter: groupIds,
-    );
-    final backup = parseBackupJson(jsonEncode(data)).data!;
+    final data = await _readBackup(groupIds);
+    final backup = _parseExportData(jsonEncode(data));
     onProgress?.call('export_building', 0.7);
     final csv = buildExpensesCsv(
       groups: backup.groups,
@@ -155,15 +192,8 @@ class BackupService {
     BackupProgress? onProgress,
   }) async {
     onProgress?.call('export_building', 0.1);
-    final data = await exportDataToJson(
-      groupRepo: groupRepo,
-      participantRepo: participantRepo,
-      expenseRepo: expenseRepo,
-      tagRepo: tagRepo,
-      householdReassignmentRepo: householdReassignmentRepo,
-      groupIdsFilter: groupIds,
-    );
-    final backup = parseBackupJson(jsonEncode(data)).data!;
+    final data = await _readBackup(groupIds);
+    final backup = _parseExportData(jsonEncode(data));
     onProgress?.call('export_receipts', 0.35);
 
     final localPaths = <String>[];
@@ -173,6 +203,10 @@ class BackupService {
       }
     }
     final receiptMap = await collectLocalReceiptFiles(localPaths);
+    final missingReceipts = localPaths
+        .toSet()
+        .difference(receiptMap.keys.toSet())
+        .length;
     final rewrittenExpenses = backup.expenses.map((e) {
       final newPaths = <String>[];
       for (final path in e.effectiveImageUrls) {
@@ -211,7 +245,10 @@ class BackupService {
     };
 
     onProgress?.call('export_building', 0.55);
-    final backupJson = const JsonEncoder.withIndent('  ').convert(rewritten);
+    final backupJson = jsonEncode(rewritten);
+    if (backupJson.length > BackupLimits.maxFileBytes) {
+      throw const BackupTooLargeException();
+    }
     final csv = buildExpensesCsv(
       groups: backup.groups,
       participants: backup.participants,
@@ -231,6 +268,7 @@ class BackupService {
         'expenses': rewrittenExpenses.length,
         'tags': backup.expenseTags.length,
         'receipts': receiptMap.length,
+        'missingReceipts': missingReceipts,
       },
     });
     final html = buildBackupHtmlReport(
@@ -253,7 +291,18 @@ class BackupService {
       bytes: bytes,
       fileName: 'hisab_backup_${_stamp()}.zip',
       mimeHint: 'application/zip',
+      warnings: missingReceipts > 0
+          ? const ['backup_warning_missing_receipts']
+          : const [],
     );
+  }
+
+  BackupData _parseExportData(String json) {
+    final parsed = parseBackupJson(json);
+    if (parsed.errorMessageKey == 'backup_parse_too_large') {
+      throw const BackupTooLargeException();
+    }
+    return parsed.data ?? (throw const FormatException('Invalid backup data'));
   }
 
   BackupPackageParse parsePackageBytes(Uint8List bytes, {String? fileName}) {
@@ -271,6 +320,11 @@ class BackupService {
           return BackupPackageParse(errorMessageKey: parsed.errorMessageKey);
         }
         final warnings = [...parsed.warnings];
+        final missingReceipts =
+            _missingReceiptCount(parsed.data!, decoded.receipts) +
+            (decoded.omittedReceipts ?? 0);
+        if (missingReceipts > 0)
+          warnings.add('backup_warning_incomplete_receipts');
         if (decoded.receipts.isEmpty) {
           warnings.add('backup_warning_no_receipts');
         }
@@ -282,6 +336,9 @@ class BackupService {
             receiptCount: decoded.receipts.length,
             fromZip: true,
             zipReceipts: decoded.receipts,
+            omittedReceipts: decoded.omittedReceipts ?? 0,
+            receiptCompletenessKnown: decoded.omittedReceipts != null,
+            missingReceipts: missingReceipts,
           ),
         );
       }
@@ -315,29 +372,45 @@ class BackupService {
     required BackupData data,
     required BackupImportMode mode,
     Map<String, Uint8List> zipReceipts = const {},
+    bool fromZip = false,
+    int omittedReceipts = 0,
+    bool receiptCompletenessKnown = true,
+    bool restoreReceipts = true,
     BackupProgress? onProgress,
     required bool restoreArchivedAt,
   }) async {
-    if (mode == BackupImportMode.replaceLocal) {
-      onProgress?.call('import_wipe', 0.05);
-      await wipeLocalDataTables(db);
-    }
+    data.validateExpenseIds();
+    final replacing = mode == BackupImportMode.replaceLocal;
+    final stagedReceipts = <String>[];
+    final restoredGroupIds = <String, String>{};
+    final restoredExpenseIds = <String, String>{};
 
     final failed = <String>[];
     var succeeded = 0;
+    var failedReceipts = fromZip && restoreReceipts ? omittedReceipts : 0;
     final total = data.groups.length;
 
     Future<BackupImportResult> run() async {
       for (var i = 0; i < data.groups.length; i++) {
         final g = data.groups[i];
         onProgress?.call('import_group', total == 0 ? 1.0 : (i / total));
+        final groupReceipts = replacing ? stagedReceipts : <String>[];
         try {
-          await _importOneGroup(
-            g,
-            data,
-            zipReceipts: zipReceipts,
-            restoreArchivedAt: restoreArchivedAt,
+          final skipped = await runLocalTransaction(
+            db,
+            (_) => _importOneGroup(
+              g,
+              data,
+              zipReceipts: restoreReceipts ? zipReceipts : const {},
+              reportMissingReceipts: fromZip && restoreReceipts,
+              restoreArchivedAt: restoreArchivedAt,
+              stagedReceipts: groupReceipts,
+              requireReceipts: replacing,
+              restoredGroupIds: replacing ? restoredGroupIds : null,
+              restoredExpenseIds: replacing ? restoredExpenseIds : null,
+            ),
           );
+          failedReceipts += skipped;
           succeeded++;
         } catch (e, st) {
           Log.warning(
@@ -346,24 +419,104 @@ class BackupService {
             stackTrace: st,
           );
           failed.add(g.name);
-          // Fail-fast per plan: stop further groups after recording failure.
-          break;
+          if (replacing) rethrow;
+          await Future.wait(groupReceipts.map(deleteUncommittedReceipt));
         }
       }
       return BackupImportResult(
         succeededGroups: succeeded,
         failedGroups: failed,
+        failedReceipts: failedReceipts,
       );
     }
 
+    if (replacing) {
+      if (data.groups.isEmpty) {
+        throw const FormatException(
+          'Cannot replace local data with an empty backup',
+        );
+      }
+      if (omittedReceipts > 0 ||
+          (fromZip && _missingReceiptCount(data, zipReceipts) > 0)) {
+        throw const FormatException('Replacement ZIP is missing receipt files');
+      }
+      if (kIsWeb && restoreReceipts && zipReceipts.isNotEmpty) {
+        throw UnsupportedError('Choose a records-only restore on web');
+      }
+      data.validateReplacementReferences();
+      final oldReceipts = <String>{};
+      final BackupImportResult result;
+      try {
+        result = await runLocalTransaction(db, (tx) async {
+          final groups = await groupRepo.getAll(includeArchived: true);
+          if (!data.canReplaceWorkspace(
+            hasArchivedLists: groups.any((group) => group.isArchived),
+          )) {
+            throw const FormatException(
+              'Backup cannot replace the full workspace',
+            );
+          }
+          // Capture only paths owned by the old workspace. The imported files
+          // get new names and remain intact when the old files are removed.
+          final expenses = await expenseRepo.getAll();
+          if (!receiptCompletenessKnown &&
+              expenses.any(
+                (expense) => expense.effectiveImageUrls.isNotEmpty,
+              )) {
+            throw const FormatException(
+              'Legacy ZIP does not verify receipt completeness',
+            );
+          }
+          for (final expense in expenses) {
+            oldReceipts.addAll(
+              expense.effectiveImageUrls.where(
+                (path) => !isNetworkImagePath(path),
+              ),
+            );
+          }
+          onProgress?.call('import_wipe', 0.05);
+          await wipeLocalDataRows(tx, preserveScanner: true);
+          final result = await run();
+          await remapScannerReferences(
+            tx,
+            restoredGroupIds,
+            restoredExpenseIds,
+          );
+          return BackupImportResult(
+            succeededGroups: result.succeededGroups,
+            failedGroups: result.failedGroups,
+            restoredGroupIds: Map.unmodifiable(restoredGroupIds),
+          );
+        });
+      } catch (_) {
+        await Future.wait(stagedReceipts.map(deleteUncommittedReceipt));
+        if (failed.isEmpty) rethrow;
+        return BackupImportResult(succeededGroups: 0, failedGroups: failed);
+      }
+      try {
+        await Future.wait(oldReceipts.map(deleteUncommittedReceipt));
+      } catch (error, stack) {
+        Log.warning(
+          'Backup committed; local cleanup failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+      return result;
+    }
     return run();
   }
 
-  Future<void> _importOneGroup(
+  Future<int> _importOneGroup(
     Group g,
     BackupData data, {
     required Map<String, Uint8List> zipReceipts,
+    required bool reportMissingReceipts,
     required bool restoreArchivedAt,
+    required List<String> stagedReceipts,
+    required bool requireReceipts,
+    Map<String, String>? restoredGroupIds,
+    Map<String, String>? restoredExpenseIds,
   }) async {
     final newGroupId = await groupRepo.create(
       g.name,
@@ -476,24 +629,32 @@ class BackupService {
       tagIds[t.id] = newTagId;
     }
 
+    var failedReceipts = 0;
     final expenseIds = <String, String>{};
     final oldExpenses = data.expenses.where((e) => e.groupId == g.id).toList();
     for (final e in oldExpenses) {
+      validateBackupExpenseCurrency(e, g);
       final newPayer = participantIds[e.payerParticipantId];
-      if (newPayer == null) continue;
-      final toId = e.toParticipantId != null
-          ? participantIds[e.toParticipantId!]
-          : null;
+      final toId = participantIds[e.toParticipantId];
+      if (newPayer == null ||
+          ((e.toParticipantId != null ||
+                  e.transactionType == TransactionType.transfer) &&
+              toId == null) ||
+          !e.splitShares.keys.every(participantIds.containsKey)) {
+        throw const FormatException(
+          'Backup expense has invalid participant references',
+        );
+      }
       final paths = e.effectiveImageUrls
           .where((p) => !isNetworkImagePath(p))
           .toList();
       final storedPaths = <String>[];
       for (final rel in paths) {
-        final key = rel.startsWith('receipts/')
-            ? rel
-            : 'receipts/${rel.split('/').last}';
-        final bytes = zipReceipts[key] ?? zipReceipts[rel];
-        if (bytes == null) continue;
+        final bytes = _backupReceipt(zipReceipts, rel);
+        if (bytes == null) {
+          if (reportMissingReceipts) failedReceipts++;
+          continue;
+        }
         try {
           final ext = rel.contains('.') ? '.${rel.split('.').last}' : '.jpg';
           final stored = await writeReceiptBytesToAppStorage(
@@ -501,7 +662,10 @@ class BackupService {
             extension: ext,
           );
           storedPaths.add(stored);
+          stagedReceipts.add(stored);
         } catch (err) {
+          if (requireReceipts) rethrow;
+          failedReceipts++;
           Log.warning('Receipt restore skipped', error: err);
         }
       }
@@ -544,7 +708,11 @@ class BackupService {
       )) {
         final source = participantIds[reassignment.sourceParticipantId];
         final target = participantIds[reassignment.targetParticipantId];
-        if (source == null || target == null) continue;
+        if (source == null || target == null) {
+          throw const FormatException(
+            'Backup reassignment has invalid participants',
+          );
+        }
         await householdReassignmentRepo!.create(
           groupId: newGroupId,
           sourceParticipantId: source,
@@ -584,9 +752,12 @@ class BackupService {
       );
     }
 
+    restoredGroupIds?[g.id] = newGroupId;
+    restoredExpenseIds?.addAll(expenseIds);
     if (data.localArchivedGroupIds.contains(g.id)) {
       await groupRepo.setLocalArchived(newGroupId);
     }
+    return failedReceipts;
   }
 
   static bool _looksLikeZip(Uint8List bytes) =>
