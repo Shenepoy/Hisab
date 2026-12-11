@@ -1,7 +1,7 @@
 name: hisab
 description: "Group expense splitting and settle-up app."
 publish_to: 'none'
-version: 26.12.5+128
+version: 26.12.6+129
 
 environment:
   sdk: ^3.14.0
