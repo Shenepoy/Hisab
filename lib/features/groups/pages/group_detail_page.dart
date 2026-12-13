@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -20,6 +21,7 @@ import '../providers/group_member_provider.dart';
 import '../widgets/expense_summary_card.dart';
 import '../widgets/group_section_header.dart';
 import '../../../core/repository/repository_providers.dart';
+import '../../../core/repository/expense_batch_repository.dart';
 import '../../../core/navigation/decorative_route.dart';
 import '../../../core/navigation/nav_back.dart';
 import '../../../core/navigation/route_paths.dart';
@@ -44,6 +46,7 @@ import '../../../core/widgets/toast.dart';
 import '../../../core/widgets/user_text.dart';
 import '../../expenses/widgets/expense_date_range_sheet.dart';
 import '../../expenses/widgets/expense_list_tile.dart';
+import '../../expenses/widgets/expense_batch_sheet.dart';
 import '../../expenses/category_icons.dart';
 import '../providers/group_analytics_provider.dart';
 import '../../balance/widgets/balance_list.dart';
@@ -681,6 +684,100 @@ class _ExpensesTab extends ConsumerStatefulWidget {
 }
 
 class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
+  bool _selectingExpenses = false;
+  final _selectedExpenses = <String>{};
+  String? _selectionAnchor;
+
+  void _stopSelectingExpenses() => setState(() {
+    _selectingExpenses = false;
+    _selectedExpenses.clear();
+    _selectionAnchor = null;
+  });
+
+  void _toggleExpense(Expense expense, List<Expense> choices) => setState(() {
+    _selectingExpenses = true;
+    final anchor = choices.indexWhere((item) => item.id == _selectionAnchor);
+    final target = choices.indexWhere((item) => item.id == expense.id);
+    if (HardwareKeyboard.instance.isShiftPressed &&
+        anchor >= 0 &&
+        target >= 0) {
+      final start = anchor < target ? anchor : target;
+      final end = anchor > target ? anchor : target;
+      _selectedExpenses.addAll(
+        choices.getRange(start, end + 1).map((item) => item.id),
+      );
+    } else if (!_selectedExpenses.remove(expense.id)) {
+      _selectedExpenses.add(expense.id);
+    }
+    _selectionAnchor = expense.id;
+  });
+
+  Future<void> _reviewSelectedExpenses({
+    required bool deleting,
+    required List<Expense> selected,
+    required List<ExpenseTag> categories,
+    required List<Participant> people,
+    required Map<String, String> names,
+  }) async {
+    final group = widget.group;
+    Future<void> commit(List<ExpenseBatchChange> changes) async {
+      if (!mounted || widget.groupId != group.id) {
+        throw const ExpenseBatchAccessDenied();
+      }
+      final repository = ref.read(expenseBatchRepositoryProvider);
+      if (repository == null) throw const ExpenseBatchAccessDenied();
+      await repository.commitBatch(changes);
+    }
+
+    final saved = deleting
+        ? await showExpenseBatchReview(
+            context,
+            changes: [
+              for (final expense in selected) (before: expense, after: null),
+            ],
+            names: names,
+            categories: categories,
+            listCurrency: group.currencyCode,
+            commit: commit,
+          )
+        : await showExpenseBatchEditor(
+            context,
+            expenses: selected,
+            names: names,
+            categories: categories,
+            listCurrency: group.currencyCode,
+            commit: commit,
+            payers: [
+              if (!group.isPersonal)
+                for (final person in people)
+                  if (person.leftAt == null) person,
+            ],
+          );
+    if (!mounted || saved == null) return;
+    setState(() {
+      _selectedExpenses.removeAll(saved);
+      if (_selectedExpenses.isEmpty) {
+        _selectingExpenses = false;
+        _selectionAnchor = null;
+      }
+    });
+    context.showSuccess(
+      (deleting ? 'bulk_expense_deleted' : 'bulk_expense_saved').tr(
+        args: [saved.length.toString()],
+      ),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExpensesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.groupId != oldWidget.groupId) {
+      _selectingExpenses = false;
+      _selectedExpenses.clear();
+      _selectionAnchor = null;
+    }
+  }
+
   String? _tagFilter;
   DateTimeRange? _dateRangeFilter;
   String _searchQuery = '';
@@ -737,6 +834,8 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     final myMemberAsync = ref.watch(myMemberInGroupProvider(groupId));
     final tagsAsync = ref.watch(tagsByGroupProvider(groupId));
     final customTags = tagsAsync.value ?? [];
+    final canSelect = canBatchChangeExpenses(group, GroupRole.owner);
+    final selecting = canSelect && _selectingExpenses;
 
     return participantsAsync.when(
       data: (participants) {
@@ -846,6 +945,28 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
 
             final sorted = List<Expense>.from(filtered)
               ..sort((a, b) => b.date.compareTo(a.date));
+            final choices = sorted
+                .where(
+                  (expense) =>
+                      expense.transactionType == TransactionType.expense,
+                )
+                .toList();
+            final selected = selecting
+                ? expenses
+                      .where(
+                        (expense) =>
+                            _selectedExpenses.contains(expense.id) &&
+                            expense.transactionType == TransactionType.expense,
+                      )
+                      .toList()
+                : const <Expense>[];
+            final hasSelectable =
+                canSelect &&
+                expenses.any(
+                  (expense) =>
+                      expense.transactionType == TransactionType.expense,
+                );
+
             final byDate = <DateTime, List<Expense>>{};
             int myShareCents = 0;
             int youPaidCents = 0;
@@ -1125,9 +1246,19 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 : const Duration(milliseconds: 220);
 
             Widget filterChipsRow({required bool includeCategory}) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
+              return Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (hasSelectable && !selecting)
+                    IconButton(
+                      key: const ValueKey('bulk_expense_start'),
+                      tooltip: 'bulk_expense_select'.tr(),
+                      icon: const Icon(Icons.checklist_rounded),
+                      onPressed: () =>
+                          setState(() => _selectingExpenses = true),
+                    ),
                   if (!_searchExpanded) ...[
                     searchIconButton(),
                     const SizedBox(width: 8),
@@ -1155,7 +1286,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               );
             }
 
-            return RefreshIndicator(
+            final content = RefreshIndicator(
               onRefresh: onRefresh,
               child: ListView.builder(
                 key: const PageStorageKey<String>('group_detail_expenses'),
@@ -1287,28 +1418,95 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                       );
                     case _ExpenseListExpenseItem():
                       final expense = item.expense;
-                      return ExpenseListTile(
-                        key: ValueKey(expense.id),
-                        expense: expense,
-                        payerName:
-                            nameOf[expense.payerParticipantId] ??
-                            expense.payerParticipantId,
-                        toParticipantName: expense.toParticipantId == null
-                            ? null
-                            : nameOf[expense.toParticipantId!],
-                        icon: iconForExpenseTag(expense.tag, customTags),
-                        customTags: customTags,
-                        showPaidBy: !group.isPersonal,
-                        groupCurrencyCode: group.currencyCode,
-                        showDisclosure: true,
-                        onTap: () {
-                          context.push(
-                            RoutePaths.groupExpenseDetail(groupId, expense.id),
-                          );
-                        },
+                      final selectable =
+                          canSelect &&
+                          expense.transactionType == TransactionType.expense;
+                      final checked = selecting && selectable
+                          ? _selectedExpenses.contains(expense.id)
+                          : null;
+                      return Semantics(
+                        checked: checked,
+                        child: GestureDetector(
+                          onLongPress: selectable
+                              ? () => _toggleExpense(expense, choices)
+                              : null,
+                          child: ExpenseListTile(
+                            key: ValueKey(expense.id),
+                            expense: expense,
+                            payerName:
+                                nameOf[expense.payerParticipantId] ??
+                                expense.payerParticipantId,
+                            toParticipantName: expense.toParticipantId == null
+                                ? null
+                                : nameOf[expense.toParticipantId!],
+                            icon: checked == null
+                                ? iconForExpenseTag(expense.tag, customTags)
+                                : (checked
+                                      ? Icons.check_box
+                                      : Icons.check_box_outline_blank),
+                            customTags: customTags,
+                            showPaidBy: !group.isPersonal,
+                            groupCurrencyCode: group.currencyCode,
+                            showDisclosure: !selecting,
+                            onTap: () {
+                              if (selecting) {
+                                if (selectable) {
+                                  _toggleExpense(expense, choices);
+                                }
+                                return;
+                              }
+                              context.push(
+                                RoutePaths.groupExpenseDetail(
+                                  groupId,
+                                  expense.id,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       );
                   }
                 },
+              ),
+            );
+            if (!selecting) return content;
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _stopSelectingExpenses();
+              },
+              child: Column(
+                children: [
+                  ExpenseBatchToolbar(
+                    selected: selected.length,
+                    matching: choices.length,
+                    filtered: hasActiveListFilters,
+                    allMatchingSelected: choices.every(
+                      (expense) => _selectedExpenses.contains(expense.id),
+                    ),
+                    onSelectMatching: () => setState(
+                      () => _selectedExpenses.addAll(
+                        choices.map((expense) => expense.id),
+                      ),
+                    ),
+                    onClose: _stopSelectingExpenses,
+                    onEdit: () => _reviewSelectedExpenses(
+                      deleting: false,
+                      selected: selected,
+                      categories: customTags,
+                      people: participants,
+                      names: nameOf,
+                    ),
+                    onDelete: () => _reviewSelectedExpenses(
+                      deleting: true,
+                      selected: selected,
+                      categories: customTags,
+                      people: participants,
+                      names: nameOf,
+                    ),
+                  ),
+                  Expanded(child: content),
+                ],
               ),
             );
           },
@@ -2666,74 +2864,34 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
 ///
 /// Keeps [tools] on the same row as the date when they fit; otherwise places
 /// tools on a row above the date.
-class _DateHeaderWithTools extends StatefulWidget {
+class _DateHeaderWithTools extends StatelessWidget {
   const _DateHeaderWithTools({required this.dateLabel, required this.tools});
 
   final String dateLabel;
   final Widget tools;
 
   @override
-  State<_DateHeaderWithTools> createState() => _DateHeaderWithToolsState();
-}
-
-class _DateHeaderWithToolsState extends State<_DateHeaderWithTools> {
-  final GlobalKey _toolsKey = GlobalKey();
-  bool _stackToolsAbove = false;
-
-  static const double _barAndGap = 11; // accent bar + spacing
-  static const double _minDateWidth = 80;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleMeasure();
-  }
-
-  @override
-  void didUpdateWidget(covariant _DateHeaderWithTools oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _scheduleMeasure();
-  }
-
-  void _scheduleMeasure() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measure();
-    });
-  }
-
-  void _measure() {
-    final toolsBox = _toolsKey.currentContext?.findRenderObject() as RenderBox?;
-    final selfBox = context.findRenderObject() as RenderBox?;
-    if (toolsBox == null || !toolsBox.hasSize) return;
-    if (selfBox == null || !selfBox.hasSize) return;
-
-    final maxWidth = selfBox.size.width;
-    final toolsWidth = toolsBox.size.width;
-    final availableForDate = maxWidth - _barAndGap - 8 - toolsWidth;
-    final shouldStack = availableForDate < _minDateWidth;
-
-    if (shouldStack != _stackToolsAbove) {
-      setState(() => _stackToolsAbove = shouldStack);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tools = KeyedSubtree(key: _toolsKey, child: widget.tools);
-
-    if (_stackToolsAbove) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(alignment: AlignmentDirectional.centerEnd, child: tools),
-          const SizedBox(height: 10),
-          GroupSectionHeader(label: widget.dateLabel),
-        ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth < 520) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(alignment: AlignmentDirectional.centerEnd, child: tools),
+            const SizedBox(height: 10),
+            GroupSectionHeader(label: dateLabel),
+          ],
+        );
+      }
+      return GroupSectionHeader(
+        label: dateLabel,
+        trailing: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth - 100),
+          child: tools,
+        ),
       );
-    }
-
-    return GroupSectionHeader(label: widget.dateLabel, trailing: tools);
-  }
+    },
+  );
 }
 
 /// Sealed-like item types for virtualized expense list.
