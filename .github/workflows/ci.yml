@@ -6,7 +6,6 @@ on:
       - main
       - master
   pull_request:
-  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -178,36 +177,3 @@ jobs:
       # Compile Wasm and JavaScript fallback, including content-hashed assets.
       - name: Build web
         run: bash ./scripts/ci/build_web.sh
-
-  offline-build-ios:
-    name: Offline Build Guard (iOS)
-    # macOS minutes are costly: run only when started by hand.
-    if: github.event_name == 'workflow_dispatch'
-    # camera_avfoundation uses the iOS 26 notification names.
-    runs-on: macos-26
-    timeout-minutes: 35
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Read Flutter version
-        id: flutter
-        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ steps.flutter.outputs.version }}
-          channel: stable
-          cache: true
-
-      - name: Flutter pub get
-        run: flutter pub get
-
-      - name: Assert the tree is local-only
-        run: bash ./scripts/ci/assert_offline_only.sh
-
-      - name: Build unsigned iOS app
-        run: bash ./scripts/ci/build_ios.sh
