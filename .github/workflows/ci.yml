@@ -6,6 +6,7 @@ on:
       - main
       - master
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -180,6 +181,8 @@ jobs:
 
   offline-build-ios:
     name: Offline Build Guard (iOS)
+    # macOS minutes are costly: run only when started by hand.
+    if: github.event_name == 'workflow_dispatch'
     # camera_avfoundation uses the iOS 26 notification names.
     runs-on: macos-26
     timeout-minutes: 35
