@@ -4,7 +4,8 @@ part of 'powersync_repository.dart';
 // PowerSync Expense Repository
 // =============================================================================
 
-class PowerSyncExpenseRepository implements IExpenseRepository {
+class PowerSyncExpenseRepository
+    implements IExpenseRepository, IExpenseBatchRepository {
   final PowerSyncDatabase _db;
 
   PowerSyncExpenseRepository(this._db);
@@ -236,6 +237,87 @@ class PowerSyncExpenseRepository implements IExpenseRepository {
           expense.id,
         ],
       );
+    });
+  }
+
+  @override
+  Future<void> commitBatch(List<ExpenseBatchChange> changes) async {
+    if (changes.isEmpty) return;
+    final batch = List<ExpenseBatchChange>.of(changes);
+    final groupId = batch.first.before.groupId;
+    final deleting = batch.first.after == null;
+    final ids = <String>{};
+    await runLocalTransaction(_db, (tx) async {
+      final groupRow = await tx.getOptional(
+        'SELECT * FROM groups WHERE id = ?',
+        [groupId],
+      );
+      if (groupRow == null ||
+          !canBatchChangeExpenses(_groupFromRow(groupRow), GroupRole.owner)) {
+        throw const ExpenseBatchAccessDenied();
+      }
+      for (final (:before, :after) in batch) {
+        if (before.groupId != groupId ||
+            !ids.add(before.id) ||
+            before.transactionType != TransactionType.expense ||
+            (after == null) != deleting ||
+            (after != null &&
+                (after.id != before.id || after.groupId != groupId))) {
+          throw ArgumentError('Invalid expense batch');
+        }
+        final row = await tx.getOptional(
+          'SELECT * FROM expenses WHERE id = ? AND group_id = ?',
+          [before.id, groupId],
+        );
+        final current = row == null ? null : _expenseFromRow(row);
+        if (current == null ||
+            !current.updatedAt.isAtSameMomentAs(before.updatedAt) ||
+            current.title != before.title ||
+            current.amountCents != before.amountCents ||
+            current.currencyCode != before.currencyCode ||
+            current.baseAmountCents != before.baseAmountCents ||
+            current.transactionType != before.transactionType ||
+            current.tag != before.tag ||
+            current.payerParticipantId != before.payerParticipantId ||
+            current.description != before.description ||
+            !current.date.isAtSameMomentAs(before.date) ||
+            !listEquals(
+              current.effectiveImageUrls,
+              before.effectiveImageUrls,
+            )) {
+          throw ExpenseBatchConflict(before);
+        }
+        if (after == null) {
+          await tx.execute('DELETE FROM expenses WHERE id = ?', [before.id]);
+          continue;
+        }
+        final title = after.title.trim();
+        if (title.isEmpty || title.length > 500) {
+          throw ArgumentError('Expense title must be 1–500 characters');
+        }
+        if (after.payerParticipantId != before.payerParticipantId) {
+          final payer = await tx.getOptional(
+            'SELECT * FROM participants WHERE id = ? AND group_id = ? AND left_at IS NULL',
+            [after.payerParticipantId, groupId],
+          );
+          if (payer == null) {
+            throw const ExpenseBatchAccessDenied();
+          }
+        }
+        await tx.execute(
+          'UPDATE expenses SET title = ?, tag = ?, description = ?, date = ?, '
+          'payer_participant_id = ?, updated_at = ? WHERE id = ?',
+          [
+            title,
+            after.tag,
+            after.description,
+            after.date.toUtc().toIso8601String(),
+            after.payerParticipantId,
+            _nowIso(),
+            before.id,
+          ],
+        );
+      }
     });
   }
 
