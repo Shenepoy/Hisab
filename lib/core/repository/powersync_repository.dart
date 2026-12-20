@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, listEquals, visibleForTesting;
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:powersync/powersync.dart';
 import 'package:sqlite_async/sqlite_async.dart';
@@ -14,6 +15,7 @@ import '../services/household_service.dart';
 import '../../domain/domain.dart';
 import 'group_repository.dart';
 import 'participant_repository.dart';
+import 'expense_batch_repository.dart';
 import 'expense_repository.dart';
 import 'tag_repository.dart';
 import 'group_member_repository.dart';
