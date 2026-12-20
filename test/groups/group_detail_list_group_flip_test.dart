@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,7 @@ import 'package:hisab/core/settings/providers/settings_framework_providers.dart'
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/expenses/widgets/expense_detail_body.dart';
 import 'package:hisab/features/groups/pages/group_detail_page.dart';
+import 'package:hisab/features/groups/widgets/list_inline_tabs.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
 import 'package:hisab/features/transaction_scanner/providers/scanner_providers.dart';
@@ -115,17 +115,17 @@ void main() {
     groups.add(personal);
     await tester.pumpAndSettle();
     expect(find.text('Coffee'), findsOneWidget);
-    expect(find.byType(CustomSlidingSegmentedControl<int>), findsNothing);
+    expect(find.byType(ListInlineTabs), findsNothing);
 
     groups.add(shared);
     await tester.pumpAndSettle();
     expect(find.text('Coffee'), findsOneWidget);
-    expect(find.byType(CustomSlidingSegmentedControl<int>), findsOneWidget);
+    expect(find.byType(ListInlineTabs), findsOneWidget);
 
     groups.add(personal);
     await tester.pumpAndSettle();
     expect(find.text('Coffee'), findsOneWidget);
-    expect(find.byType(CustomSlidingSegmentedControl<int>), findsNothing);
+    expect(find.byType(ListInlineTabs), findsNothing);
 
     await tester.tap(find.text('Coffee'));
     await tester.pumpAndSettle();

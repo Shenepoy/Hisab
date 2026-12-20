@@ -159,8 +159,11 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                     icon: const Icon(Icons.arrow_back),
                     onPressed: () => popOrGo(context, groupPath),
                   ),
+                  centerTitle: !group.isPersonal,
                   title: Text(
-                    (group.isPersonal ? 'list_settings' : 'group_settings')
+                    (group.isPersonal
+                            ? 'settings_list_title'
+                            : 'group_settings')
                         .tr(),
                   ),
                 ),
@@ -180,57 +183,69 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                       ),
                       const SizedBox(height: ThemeConfig.spacingL),
 
-                      // ── Currency Section ──
-                      _buildSection(
-                        context,
-                        title:
-                            (group.isPersonal ? 'currency' : 'group_currency')
-                                .tr(),
-                        children: [
-                          _buildCurrencyRow(
-                            context,
-                            group,
-                            expensesAsync,
-                            ref,
-                            canEditSettings: canEditSettings,
-                          ),
-                          const SizedBox(height: 12),
-                          _buildExpenseCurrencyRow(
-                            context,
-                            group,
-                            ref,
-                            canEditSettings: canEditSettings,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: ThemeConfig.spacingL),
-
-                      // ── Categories ──
-                      if (canEditSettings)
+                      if (group.isPersonal) ...[
+                        _buildPersonalExpenseSettings(
+                          context,
+                          group,
+                          expensesAsync,
+                          ref,
+                          canEditSettings: canEditSettings,
+                        ),
+                        const SizedBox(height: ThemeConfig.spacingL),
+                      ] else ...[
+                        // ── Currency Section ──
                         _buildSection(
                           context,
-                          title: 'manage_categories'.tr(),
+                          title: 'group_currency'.tr(),
                           children: [
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(Icons.label_outlined),
-                              title: Text('manage_categories'.tr()),
-                              subtitle: Text('manage_categories_subtitle'.tr()),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => context.push(
-                                RoutePaths.groupCategories(widget.groupId),
-                              ),
+                            _buildCurrencyRow(
+                              context,
+                              group,
+                              expensesAsync,
+                              ref,
+                              canEditSettings: canEditSettings,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildExpenseCurrencyRow(
+                              context,
+                              group,
+                              ref,
+                              canEditSettings: canEditSettings,
                             ),
                           ],
                         ),
-                      if (canEditSettings)
                         const SizedBox(height: ThemeConfig.spacingL),
+
+                        // ── Categories ──
+                        if (canEditSettings)
+                          _buildSection(
+                            context,
+                            title: 'manage_categories'.tr(),
+                            children: [
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.label_outlined),
+                                title: Text('manage_categories'.tr()),
+                                subtitle: Text(
+                                  'manage_categories_subtitle'.tr(),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => context.push(
+                                  RoutePaths.groupCategories(widget.groupId),
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (canEditSettings)
+                          const SizedBox(height: ThemeConfig.spacingL),
+                      ],
 
                       // ── My budget (personal only) ──
                       if (group.isPersonal) ...[
                         _buildSection(
                           context,
-                          title: 'my_budget'.tr(),
+                          title: 'settings_list_budget'.tr(),
+                          divided: true,
                           children: [
                             _buildMyBudgetRow(
                               context,
@@ -411,8 +426,9 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                           error: (_, _) => const SizedBox.shrink(),
                         ),
 
-                      // ── Danger Zone ──
-                      const SizedBox(height: ThemeConfig.spacingXL),
+                      // ── List or group management ──
+                      if (!group.isPersonal)
+                        const SizedBox(height: ThemeConfig.spacingXL),
                       localArchivedIdsAsync.when(
                         data: (ids) => _buildDangerZone(
                           context,
@@ -487,116 +503,145 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     Group group, {
     required bool canEditSettings,
   }) {
+    const avatarControlSize = 58.0;
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final avatarColor = group.color != null
-        ? Color(group.color!)
-        : colorScheme.primary;
-    final avatarFg = group.color != null
-        ? ThemeConfig.foregroundOnBackground(avatarColor)
-        : colorScheme.onPrimary;
-    final iconData = groupIconFromKey(group.icon);
+    final colors = theme.colorScheme;
+    final accent = group.color == null ? colors.primary : Color(group.color!);
+    final avatar = SafaehGlyphAvatar(
+      radius: 26,
+      icon: groupIconFromKey(group.icon),
+      letter: group.name,
+      backgroundColor: accent,
+      foregroundColor: group.color == null
+          ? colors.onPrimary
+          : ThemeConfig.foregroundOnBackground(accent),
+    );
+    final corner = BorderRadius.circular(ThemeConfig.radiusL);
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: ThemeConfig.spacingM,
-        vertical: ThemeConfig.spacingM,
-      ),
-      decoration: SafaehAccentSurfaces.panel(
-        colorScheme,
-        subtle: context.safaehSubtleAccents,
-        accentContainer: group.color != null
-            ? Color(group.color!).withValues(alpha: 0.35)
-            : colorScheme.primaryContainer,
-        accentBorder: group.color != null
-            ? Color(group.color!)
-            : colorScheme.primary,
-        radius: ThemeConfig.radiusXL,
-      ),
-      child: Row(
+    final identity = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SafaehUserText(
+                group.name,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                ),
+              ),
+            ),
+            if (canEditSettings) ...[
+              const SizedBox(width: ThemeConfig.spacingS),
+              Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: ThemeConfig.spacingXS),
+        Text(
+          'created_on'.tr(
+            namedArgs: {'date': DateFormat.yMMMd().format(group.createdAt)},
+          ),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Avatar – tap to change icon/color
-          GestureDetector(
-            onTap: canEditSettings
-                ? () => _showIconColorPicker(context, group)
-                : null,
-            child: Stack(
-              alignment: AlignmentDirectional.bottomEnd,
+          Padding(
+            padding: const EdgeInsets.only(
+              top: ThemeConfig.spacingS,
+              bottom: ThemeConfig.spacingM,
+            ),
+            child: Row(
               children: [
-                SafaehGlyphAvatar(
-                  radius: 30,
-                  icon: iconData,
-                  letter: group.name,
-                  backgroundColor: avatarColor,
-                  foregroundColor: avatarFg,
-                ),
                 if (canEditSettings)
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: colorScheme.outline.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.edit,
-                      size: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: ThemeConfig.spacingM),
-          // Name + date
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Name – tap to edit
-                GestureDetector(
-                  onTap: canEditSettings
-                      ? () => _showEditNameDialog(context, group)
-                      : null,
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: SafaehUserText(
-                          group.name,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
+                  IconButton(
+                    tooltip: 'change_icon_color'.tr(),
+                    iconSize: avatarControlSize,
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _showIconColorPicker(context, group),
+                    icon: SizedBox.square(
+                      dimension: avatarControlSize,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          avatar,
+                          Align(
+                            alignment: AlignmentDirectional.bottomEnd,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colors.surface,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: colors.outlineVariant,
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(3),
+                                child: Icon(
+                                  Icons.palette_outlined,
+                                  color: colors.onSurfaceVariant,
+                                  size: 13,
+                                ),
+                              ),
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: ThemeConfig.spacingXS),
-                      if (canEditSettings)
-                        Icon(
-                          Icons.edit_outlined,
-                          size: 16,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                    ],
+                    ),
+                  )
+                else
+                  SizedBox.square(
+                    dimension: avatarControlSize,
+                    child: Center(child: avatar),
                   ),
-                ),
-                const SizedBox(height: ThemeConfig.spacingXS),
-                // Created date
-                Text(
-                  'created_on'.tr(
-                    namedArgs: {
-                      'date': DateFormat.yMMMd().format(group.createdAt),
-                    },
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                const SizedBox(width: ThemeConfig.spacingM),
+                Expanded(
+                  child: canEditSettings
+                      ? Tooltip(
+                          message:
+                              (group.isPersonal
+                                      ? 'edit_list_name'
+                                      : 'edit_group_name')
+                                  .tr(),
+                          child: Semantics(
+                            button: true,
+                            child: InkWell(
+                              borderRadius: corner,
+                              onTap: () => _showEditNameDialog(context, group),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: identity,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : identity,
                 ),
               ],
             ),
           ),
+          const Divider(height: 1),
         ],
       ),
     );
@@ -612,6 +657,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     required List<Widget> children,
     Color? titleColor,
     Widget? trailing,
+    bool divided = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -623,7 +669,85 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           labelColor: titleColor,
         ),
         const SizedBox(height: ThemeConfig.spacingM),
-        ...children,
+        for (final child in children) ...[
+          child,
+          if (divided) const Divider(height: 1),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPersonalExpenseSettings(
+    BuildContext context,
+    Group group,
+    AsyncValue<List<Expense>> expensesAsync,
+    WidgetRef ref, {
+    required bool canEditSettings,
+  }) {
+    final edit = canEditSettings && !_saving;
+    final expenseCurrency = group.defaultExpenseCurrencyCode;
+    return _buildSection(
+      context,
+      title: 'expenses'.tr(),
+      divided: true,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.currency_exchange),
+          title: Text('settings_list_currency'.tr()),
+          subtitle: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SafaehLtrText(group.currencyCode),
+              Text('list_totals_currency_hint'.tr()),
+            ],
+          ),
+          trailing: edit ? const Icon(Icons.chevron_right) : null,
+          onTap: edit
+              ? () => _onCurrencyTap(context, group, expensesAsync, ref)
+              : null,
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.payments_outlined),
+          title: Text('settings_default_expense_currency'.tr()),
+          subtitle: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (expenseCurrency == null)
+                Text(
+                  'expense_currency_same'.tr(
+                    namedArgs: {'currency': group.currencyCode},
+                  ),
+                )
+              else
+                SafaehLtrText(expenseCurrency),
+              Text('settings_default_expense_currency_hint'.tr()),
+            ],
+          ),
+          trailing: !edit
+              ? null
+              : expenseCurrency == null
+              ? const Icon(Icons.chevron_right)
+              : IconButton(
+                  tooltip: 'use_list_currency'.tr(),
+                  icon: const Icon(Icons.restart_alt),
+                  onPressed: () =>
+                      _setExpenseCurrency(context, group, ref, null),
+                ),
+          onTap: edit ? () => _onExpenseCurrencyTap(context, group, ref) : null,
+        ),
+        if (canEditSettings)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.label_outlined),
+            title: Text('manage_categories'.tr()),
+            subtitle: Text('manage_categories_subtitle'.tr()),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(RoutePaths.groupCategories(group.id)),
+          ),
       ],
     );
   }
@@ -638,35 +762,20 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     WidgetRef ref, {
     required bool canEditSettings,
   }) {
-    final theme = Theme.of(context);
     final currencyCode = group.currencyCode;
     final budgetCents = group.budgetAmountCents;
     final display = budgetCents != null && budgetCents > 0
         ? CurrencyFormatter.formatCentsAsWholeUnits(budgetCents, currencyCode)
         : '—';
 
-    return InkWell(
-      onTap: _saving || !canEditSettings
-          ? null
-          : () => _showMyBudgetDialog(context, group, ref),
-      borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          border: Border.all(color: theme.colorScheme.outline),
-          borderRadius: BorderRadius.circular(ThemeConfig.radiusL),
-        ),
-        child: Row(
-          children: [
-            Expanded(child: Text(display, style: theme.textTheme.bodyLarge)),
-            Icon(
-              Icons.edit_outlined,
-              size: 20,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ],
-        ),
-      ),
+    final edit = canEditSettings && !_saving;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.account_balance_wallet_outlined),
+      title: Text('my_budget'.tr()),
+      subtitle: SafaehLtrText(display),
+      trailing: edit ? const Icon(Icons.edit_outlined) : null,
+      onTap: edit ? () => _showMyBudgetDialog(context, group, ref) : null,
     );
   }
 
@@ -814,10 +923,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        (group.isPersonal
-                                ? 'list_totals_currency_hint'
-                                : 'group_totals_currency_hint')
-                            .tr(),
+                        'group_totals_currency_hint'.tr(),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -971,12 +1077,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                                   ref,
                                   null,
                                 ),
-                          child: Text(
-                            (group.isPersonal
-                                    ? 'use_list_currency'
-                                    : 'use_group_currency')
-                                .tr(),
-                          ),
+                          child: Text('use_group_currency'.tr()),
                         ),
                       ),
                   ],
@@ -1291,6 +1392,57 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
 
   // ═══════════════════════════════════════════════════════════════════════════
 
+  Widget _buildListManagement(
+    BuildContext context,
+    Group group,
+    WidgetRef ref, {
+    required bool canArchive,
+  }) {
+    final errorColor = Theme.of(context).colorScheme.error;
+    final edit = !_saving;
+    return _buildSection(
+      context,
+      title: 'settings_manage_list'.tr(),
+      divided: true,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.share_outlined),
+          title: Text('share_as_group'.tr()),
+          subtitle: Text('settings_share_list_hint'.tr()),
+          trailing: const Icon(Icons.chevron_right),
+          enabled: edit,
+          onTap: edit ? () => _showShareAsGroup(context, group, ref) : null,
+        ),
+        if (canArchive)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              group.isArchived
+                  ? Icons.unarchive_outlined
+                  : Icons.archive_outlined,
+            ),
+            title: Text(
+              (group.isArchived ? 'unarchive_list' : 'archive_list').tr(),
+            ),
+            enabled: edit,
+            onTap: edit
+                ? () => group.isArchived
+                      ? _showUnarchiveGroup(context, ref)
+                      : _showArchiveGroup(context, ref)
+                : null,
+          ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.delete_outline, color: errorColor),
+          title: Text('delete_list'.tr(), style: TextStyle(color: errorColor)),
+          enabled: edit,
+          onTap: edit ? () => _showDeleteGroup(context, ref) : null,
+        ),
+      ],
+    );
+  }
+
   Widget _buildDangerZone(
     BuildContext context,
     Group group,
@@ -1300,216 +1452,132 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
     WidgetRef ref, {
     required bool isLocallyArchived,
   }) {
+    if (group.isPersonal) {
+      return _buildListManagement(
+        context,
+        group,
+        ref,
+        canArchive: !localOnly && myRoleAsync.asData?.value == GroupRole.owner,
+      );
+    }
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final errorColor = colorScheme.error;
 
     final List<Widget> actions = [];
 
-    if (group.isPersonal) {
-      // Personal: Archive (if online), Delete, Share as group only
-      if (!localOnly) {
-        myRoleAsync.whenData((myRole) {
-          if (myRole == GroupRole.owner) {
-            if (group.isArchived) {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.unarchive_outlined,
-                  label: 'unarchive_list'.tr(),
-                  color: errorColor,
-                  onTap: _saving
-                      ? null
-                      : () => _showUnarchiveGroup(context, ref),
-                ),
-              );
-            } else {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.archive_outlined,
-                  label: 'archive_list'.tr(),
-                  color: errorColor,
-                  onTap: _saving ? null : () => _showArchiveGroup(context, ref),
-                ),
-              );
-            }
-          }
-        });
-      }
+    // Group: existing logic, plus "Use as personal" when member count == 1
+    final participantCount = participantsAsync.maybeWhen(
+      data: (list) => list.length,
+      orElse: () => 0,
+    );
+    if (participantCount == 1) {
+      actions.add(
+        _dangerButton(
+          icon: Icons.person_outline,
+          label: 'use_as_personal'.tr(),
+          color: errorColor,
+          onTap: _saving ? null : () => _showUseAsPersonal(context, group, ref),
+        ),
+      );
+    }
+    if (localOnly) {
       actions.add(
         _dangerButton(
           icon: Icons.delete_outline,
-          label: 'delete_list'.tr(),
+          label: 'delete_group'.tr(),
           color: errorColor,
           onTap: _saving ? null : () => _showDeleteGroup(context, ref),
         ),
       );
-      actions.add(
-        _dangerButton(
-          icon: Icons.share_outlined,
-          label: 'share_as_group'.tr(),
-          color: errorColor,
-          onTap: _saving ? null : () => _showShareAsGroup(context, group, ref),
-        ),
-      );
     } else {
-      // Group: existing logic, plus "Use as personal" when member count == 1
-      final participantCount = participantsAsync.maybeWhen(
-        data: (list) => list.length,
-        orElse: () => 0,
-      );
-      if (participantCount == 1) {
-        actions.add(
-          _dangerButton(
-            icon: Icons.person_outline,
-            label: 'use_as_personal'.tr(),
-            color: errorColor,
-            onTap: _saving
-                ? null
-                : () => _showUseAsPersonal(context, group, ref),
-          ),
-        );
-      }
-      if (localOnly) {
-        actions.add(
-          _dangerButton(
-            icon: Icons.delete_outline,
-            label: 'delete_group'.tr(),
-            color: errorColor,
-            onTap: _saving ? null : () => _showDeleteGroup(context, ref),
-          ),
-        );
-      } else {
-        myRoleAsync.whenData((myRole) {
-          if (myRole == GroupRole.owner) {
-            if (group.isArchived) {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.unarchive_outlined,
-                  label: 'unarchive_group'.tr(),
-                  color: errorColor,
-                  onTap: _saving
-                      ? null
-                      : () => _showUnarchiveGroup(context, ref),
-                ),
-              );
-            } else {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.archive_outlined,
-                  label: 'archive_group'.tr(),
-                  color: errorColor,
-                  onTap: _saving ? null : () => _showArchiveGroup(context, ref),
-                ),
-              );
-            }
+      myRoleAsync.whenData((myRole) {
+        if (myRole == GroupRole.owner) {
+          if (group.isArchived) {
             actions.add(
               _dangerButton(
-                icon: Icons.swap_horiz,
-                label: 'transfer_ownership'.tr(),
+                icon: Icons.unarchive_outlined,
+                label: 'unarchive_group'.tr(),
+                color: errorColor,
+                onTap: _saving ? null : () => _showUnarchiveGroup(context, ref),
+              ),
+            );
+          } else {
+            actions.add(
+              _dangerButton(
+                icon: Icons.archive_outlined,
+                label: 'archive_group'.tr(),
+                color: errorColor,
+                onTap: _saving ? null : () => _showArchiveGroup(context, ref),
+              ),
+            );
+          }
+          actions.add(
+            _dangerButton(
+              icon: Icons.swap_horiz,
+              label: 'transfer_ownership'.tr(),
+              color: errorColor,
+              onTap: _saving
+                  ? null
+                  : () => _showTransferOwnership(context, ref),
+            ),
+          );
+          actions.add(
+            _dangerButton(
+              icon: Icons.delete_outline,
+              label: 'delete_group'.tr(),
+              color: errorColor,
+              onTap: _saving ? null : () => _showDeleteGroup(context, ref),
+            ),
+          );
+        } else if (myRole != null) {
+          if (isLocallyArchived) {
+            actions.add(
+              _dangerButton(
+                icon: Icons.visibility_outlined,
+                label: 'unhide_from_my_list'.tr(),
                 color: errorColor,
                 onTap: _saving
                     ? null
-                    : () => _showTransferOwnership(context, ref),
+                    : () => _showUnhideFromMyList(context, ref),
               ),
             );
+          } else {
             actions.add(
               _dangerButton(
-                icon: Icons.delete_outline,
-                label: 'delete_group'.tr(),
+                icon: Icons.archive_outlined,
+                label: 'hide_from_my_list'.tr(),
                 color: errorColor,
-                onTap: _saving ? null : () => _showDeleteGroup(context, ref),
-              ),
-            );
-          } else if (myRole != null) {
-            if (isLocallyArchived) {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.visibility_outlined,
-                  label: 'unhide_from_my_list'.tr(),
-                  color: errorColor,
-                  onTap: _saving
-                      ? null
-                      : () => _showUnhideFromMyList(context, ref),
-                ),
-              );
-            } else {
-              actions.add(
-                _dangerButton(
-                  icon: Icons.archive_outlined,
-                  label: 'hide_from_my_list'.tr(),
-                  color: errorColor,
-                  onTap: _saving
-                      ? null
-                      : () => _showHideFromMyList(context, ref),
-                ),
-              );
-            }
-          }
-          if (myRole != null) {
-            actions.add(
-              _dangerButton(
-                icon: Icons.exit_to_app,
-                label: 'leave_group'.tr(),
-                color: errorColor,
-                onTap: _saving ? null : () => _showLeaveGroup(context, ref),
+                onTap: _saving ? null : () => _showHideFromMyList(context, ref),
               ),
             );
           }
-        });
-      }
+        }
+        if (myRole != null) {
+          actions.add(
+            _dangerButton(
+              icon: Icons.exit_to_app,
+              label: 'leave_group'.tr(),
+              color: errorColor,
+              onTap: _saving ? null : () => _showLeaveGroup(context, ref),
+            ),
+          );
+        }
+      });
     }
 
     if (actions.isEmpty) return const SizedBox.shrink();
-
-    // Matrix of 3 columns: chunk actions into rows of 3
-    const int columns = 3;
-    final rows = <List<Widget>>[];
-    for (var i = 0; i < actions.length; i += columns) {
-      rows.add(
-        actions.sublist(
-          i,
-          i + columns > actions.length ? actions.length : i + columns,
-        ),
-      );
-    }
 
     return _buildSection(
       context,
       title: 'danger_zone'.tr(),
       titleColor: errorColor,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: rows.asMap().entries.map((entry) {
-            final rowActions = entry.value;
-            final isLast = entry.key == rows.length - 1;
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: isLast ? 0 : ThemeConfig.spacingS,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: rowActions.isNotEmpty
-                        ? rowActions[0]
-                        : const SizedBox.shrink(),
-                  ),
-                  const SizedBox(width: ThemeConfig.spacingS),
-                  Expanded(
-                    child: rowActions.length > 1
-                        ? rowActions[1]
-                        : const SizedBox.shrink(),
-                  ),
-                  const SizedBox(width: ThemeConfig.spacingS),
-                  Expanded(
-                    child: rowActions.length > 2
-                        ? rowActions[2]
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
+        Wrap(
+          spacing: ThemeConfig.spacingS,
+          runSpacing: ThemeConfig.spacingS,
+          children: actions,
         ),
       ],
     );
@@ -1527,14 +1595,12 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
       label: Text(
         label,
         style: TextStyle(color: color, fontSize: 12),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
       ),
       style: OutlinedButton.styleFrom(
         side: BorderSide(color: color.withValues(alpha: 0.4)),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(0, 44),
       ),
     );
   }

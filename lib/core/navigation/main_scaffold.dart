@@ -53,7 +53,11 @@ class MainScaffold extends ConsumerStatefulWidget {
 
 class _MainScaffoldState extends ConsumerState<MainScaffold> {
   int _currentIndex = 0;
-  final _homePage = const HomePage(embedded: true);
+  int? _mobileActionTarget;
+  final _homePage = const HomePage(
+    embedded: true,
+    shellOwnsMobileActions: true,
+  );
 
   /// Created lazily, then retained in the shared shell viewport.
   Widget? _settingsPage;
@@ -210,6 +214,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   @override
   void didUpdateWidget(MainScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.location != widget.location) _mobileActionTarget = null;
     if (oldWidget.selectedIndex != widget.selectedIndex &&
         !_isProfilePath(widget.location)) {
       _currentIndex = widget.selectedIndex;
@@ -350,6 +355,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
     final page = _mainPageController.page ?? _currentIndex.toDouble();
     if ((page - index).abs() < 0.001) {
+      if (_mobileActionTarget != null) {
+        setState(() => _mobileActionTarget = null);
+      }
       _onMainPageChanged(index);
       _commitMainPageRoute(index);
       return;
@@ -362,6 +370,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       _onMainPageChanged(index);
       _commitMainPageRoute(index);
       return;
+    }
+    if (!LayoutBreakpoints.isTabletOrWider(context)) {
+      setState(() => _mobileActionTarget = index);
     }
     _mainPageController.animateToPage(
       index,
@@ -385,6 +396,26 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     if (index != 1 && _settingsSearchOpen) {
       _toggleSettingsSearch();
     }
+  }
+
+  void _trackMainPager(ScrollNotification notification) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.horizontal ||
+        _mainPageController.positions.length != 1) {
+      return;
+    }
+    final page = (_mainPageController.page ?? _currentIndex.toDouble()).round();
+    final userDrag = switch (notification) {
+      ScrollStartNotification(:final dragDetails) => dragDetails != null,
+      ScrollUpdateNotification(:final dragDetails) => dragDetails != null,
+      _ => false,
+    };
+    if (_mobileActionTarget != null &&
+        (userDrag || notification is ScrollEndNotification)) {
+      setState(() => _mobileActionTarget = null);
+      _onMainPageChanged(page);
+    }
+    if (notification is ScrollEndNotification) _commitMainPageRoute(page);
   }
 
   void _commitMainPageRoute(int index) {
@@ -709,6 +740,18 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       // hidden while the keyboard is visible; page-level scaffolds still
       // receive the insets and can resize their editing content normally.
       resizeToAvoidBottomInset: false,
+      floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+      floatingActionButtonLocation: SafaehBottomNavAwareFabLocation(
+        base: FloatingActionButtonLocation.endFloat,
+        bottomInset: showMobileNavBar
+            ? ShellNavLayout.mobileBottomNavOverlayClearance
+            : 0,
+      ),
+      floatingActionButton: showShellAppBar
+          ? HomeFloatingActions(
+              visible: (_mobileActionTarget ?? _currentIndex) == 0,
+            )
+          : null,
       appBar: showShellAppBar ? _buildMainAppBar() : null,
       body: Stack(
         children: [
@@ -808,14 +851,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         ),
       ],
     );
-    final routedTabView = NotificationListener<ScrollEndNotification>(
+    final routedTabView = NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification.metrics.axis == Axis.horizontal &&
-            notification.depth == 0) {
-          final settledPage =
-              (_mainPageController.page ?? _currentIndex.toDouble()).round();
-          _commitMainPageRoute(settledPage);
-        }
+        _trackMainPager(notification);
         return false;
       },
       child: tabView,

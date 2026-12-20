@@ -8,6 +8,7 @@ import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:safaeh/safaeh.dart';
 
 import '../../../core/constants/confirmation_durations.dart';
+import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/navigation/decorative_route.dart';
 import '../../../core/navigation/nav_back.dart';
@@ -53,6 +54,7 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
   PageController? _pageController;
   List<String> _pageIds = const [];
   String? _viewingExpenseId;
+  late String _committedExpenseId;
 
   AnimationController? _enterController;
   Animation<Offset>? _enterSlide;
@@ -66,7 +68,7 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
   @override
   void initState() {
     super.initState();
-    _viewingExpenseId = widget.expenseId;
+    _viewingExpenseId = _committedExpenseId = widget.expenseId;
   }
 
   @override
@@ -164,8 +166,14 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
     if (index < 0 || index >= sorted.length) return;
     final id = sorted[index].id;
     if (id == _activeExpenseId) return;
-    _syncingFromPageView = true;
     setState(() => _viewingExpenseId = id);
+    if (LayoutBreakpoints.isTabletOrWider(context)) _syncExpenseLocation(id);
+  }
+
+  void _syncExpenseLocation(String id) {
+    if (_committedExpenseId == id) return;
+    _committedExpenseId = id;
+    _syncingFromPageView = true;
     syncDecorativeRoutePath(context, _pathForExpense(id));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncingFromPageView = false;
@@ -181,6 +189,10 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
     if (controller == null || !controller.hasClients) return;
     final target = next ? index + 1 : index - 1;
     if (target < 0 || target >= length) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(target);
+      return;
+    }
     controller.animateToPage(
       target,
       duration: AppMotion.page,
@@ -192,7 +204,7 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
   void didUpdateWidget(ExpenseDetailShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.expenseId != oldWidget.expenseId && !_syncingFromPageView) {
-      _viewingExpenseId = widget.expenseId;
+      _viewingExpenseId = _committedExpenseId = widget.expenseId;
     }
   }
 
@@ -329,22 +341,32 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
     final Widget body;
     if (pagingReady) {
       body = _wrapEnter(
-        PageView.builder(
-          controller: pageController,
-          itemCount: pages.length,
-          // Prefetch neighbors for live swipe feedback. Bodies share
-          // expensesByGroupProvider — do not keepAlive (that retained
-          // visited pages and their work indefinitely).
-          allowImplicitScrolling: true,
-          onPageChanged: (i) => _onPageChanged(i, pages),
-          itemBuilder: (context, i) {
-            final id = pages[i].id;
-            return ExpenseDetailBody(
-              key: ValueKey<String>('expense_page_$id'),
-              groupId: widget.groupId,
-              expenseId: id,
-            );
+        NotificationListener<ScrollEndNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0 &&
+                notification.metrics.axis == Axis.horizontal &&
+                !LayoutBreakpoints.isTabletOrWider(context)) {
+              _syncExpenseLocation(_activeExpenseId);
+            }
+            return false;
           },
+          child: PageView.builder(
+            controller: pageController,
+            itemCount: pages.length,
+            // Prefetch neighbors for live swipe feedback. Bodies share
+            // expensesByGroupProvider — do not keepAlive (that retained
+            // visited pages and their work indefinitely).
+            allowImplicitScrolling: true,
+            onPageChanged: (i) => _onPageChanged(i, pages),
+            itemBuilder: (context, i) {
+              final id = pages[i].id;
+              return ExpenseDetailBody(
+                key: ValueKey<String>('expense_page_$id'),
+                groupId: widget.groupId,
+                expenseId: id,
+              );
+            },
+          ),
         ),
       );
     } else if (bodyReady || _hasPlayedEnter) {

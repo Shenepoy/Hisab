@@ -3,16 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:custom_sliding_segmented_control/custom_sliding_segmented_control.dart';
 import 'package:safaeh/safaeh.dart';
 
 import '../../../core/auth/auth_providers.dart';
 import '../../../core/celebration/celebration_controller.dart';
 import '../../../core/celebration/celebration_kind.dart';
 import '../../../core/celebration/membership_celebration_binder.dart';
+import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
+import '../widgets/list_inline_tabs.dart';
 import '../widgets/create_invite_sheet.dart';
 import '../widgets/guest_join_identity_sheet.dart';
 import '../widgets/expense_summary_card.dart';
@@ -198,18 +199,12 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     with RouteTransitionReady {
   int _selectedTabIndex = 0;
 
-  /// Stable seed for [CustomSlidingSegmentedControl.initialValue]. The package
-  /// ignores [CustomSegmentedController]'s constructor value and defaults the
-  /// thumb to the first segment unless [initialValue] is set; keep this fixed
-  /// after init so later tab changes do not re-trigger [didUpdateWidget] resets.
-  late final int _initialTabIndex;
   late ValueNotifier<int> _tabIndexNotifier;
   late PageController _pageController;
-  late CustomSegmentedController<int> _segmentController;
 
-  /// When non-null, we're animating to this page from a segment tap; ignore
-  /// intermediate [onPageChanged] until we reach this index.
+  // A tap selects its actions immediately. A drag takes over from the viewport.
   int? _programmaticTargetPage;
+  late int _committedTabIndex;
 
   int _tabIndexFromInitialTab() {
     // Personal lists have no tabs. Keep the expenses URL so converting
@@ -273,16 +268,82 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     syncDecorativeRoutePath(context, _targetPathForTabIndex(index));
   }
 
+  void _selectTab(int index) {
+    if (_selectedTabIndex == index) return;
+    setState(() => _selectedTabIndex = index);
+    _tabIndexNotifier.value = index;
+  }
+
+  void _settleTab(int index) {
+    _programmaticTargetPage = null;
+    _selectTab(index);
+    _commitTabLocation(index);
+  }
+
+  void _commitTabLocation(int index) {
+    if (_committedTabIndex == index) return;
+    _committedTabIndex = index;
+    _syncUrlToTab(index);
+  }
+
+  void _trackTabScroll(ScrollNotification notification) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.horizontal ||
+        _pageController.positions.length != 1) {
+      return;
+    }
+    final page = (_pageController.page ?? _selectedTabIndex.toDouble()).round();
+    if (notification is ScrollEndNotification) {
+      _settleTab(page);
+      return;
+    }
+    final userDrag = switch (notification) {
+      ScrollStartNotification(:final dragDetails) => dragDetails != null,
+      ScrollUpdateNotification(:final dragDetails) => dragDetails != null,
+      _ => false,
+    };
+    if (userDrag && _programmaticTargetPage != null) {
+      _programmaticTargetPage = null;
+      _selectTab(page);
+    }
+  }
+
+  void _goToTab(int index, {required bool mobile}) {
+    if (_pageController.positions.length != 1) return;
+    final position = _pageController.position;
+    if (_pageController.page == index && !position.isScrollingNotifier.value) {
+      _settleTab(index);
+      return;
+    }
+    _programmaticTargetPage = index;
+    _selectTab(index);
+    if (!mobile) _commitTabLocation(index);
+    final tokens = SafaehTheme.of(context);
+    final duration =
+        UiPerf.preferInstantShellTabs || MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : mobile
+        ? safaehResolvedMotion(context, tokens.motion)
+        : const Duration(milliseconds: 300);
+    if (duration == Duration.zero) {
+      _pageController.jumpToPage(index);
+      _settleTab(index);
+      return;
+    }
+    _pageController.animateToPage(
+      index,
+      duration: duration,
+      curve: mobile ? tokens.enterCurve : Curves.easeInOut,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
-    _initialTabIndex = _tabIndexFromInitialTab();
-    _selectedTabIndex = _initialTabIndex;
+    _selectedTabIndex = _tabIndexFromInitialTab();
+    _committedTabIndex = _selectedTabIndex;
     _tabIndexNotifier = ValueNotifier<int>(_selectedTabIndex);
     _pageController = PageController(initialPage: _selectedTabIndex);
-    _segmentController = CustomSegmentedController<int>(
-      value: _selectedTabIndex,
-    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       seedParentHistoryForBrowserBack(
@@ -308,7 +369,6 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
     disposeRouteReady();
     _tabIndexNotifier.dispose();
     _pageController.dispose();
-    _segmentController.dispose();
     super.dispose();
   }
 
@@ -500,6 +560,7 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
         },
         child: LayoutBuilder(
           builder: (context, layoutConstraints) {
+            final mobile = !LayoutBreakpoints.isTabletOrWider(context);
             if (!routeReady) {
               return Scaffold(
                 appBar: SafaehContentAlignedAppBar.forContentArea(
@@ -516,8 +577,9 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
               );
             }
             return Scaffold(
-              floatingActionButtonAnimator:
-                  const SafaehLayoutFollowingFabAnimator(),
+              floatingActionButtonAnimator: mobile
+                  ? FloatingActionButtonAnimator.noAnimation
+                  : const SafaehLayoutFollowingFabAnimator(),
               floatingActionButtonLocation: SafaehContentAlignedFabLocation.of(
                 context,
                 contentAreaWidth: layoutConstraints.maxWidth,
@@ -593,183 +655,53 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
                           horizontal: 16,
                           vertical: 12,
                         ),
-                        child: Theme(
-                          data: Theme.of(context).copyWith(
-                            splashFactory: NoSplash.splashFactory,
-                            highlightColor: Colors.transparent,
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Builder(
-                              builder: (context) {
-                                final theme = Theme.of(context);
-                                final colorScheme = theme.colorScheme;
-                                return CustomSlidingSegmentedControl<int>(
-                                  controller: _segmentController,
-                                  initialValue: _initialTabIndex,
-                                  children: {
-                                    0: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        'expenses'.tr(),
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: _selectedTabIndex == 0
-                                                  ? colorScheme.primary
-                                                  : colorScheme
-                                                        .onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                    1: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        'balance'.tr(),
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: _selectedTabIndex == 1
-                                                  ? colorScheme.primary
-                                                  : colorScheme
-                                                        .onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                    2: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        'people'.tr(),
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: _selectedTabIndex == 2
-                                                  ? colorScheme.primary
-                                                  : colorScheme
-                                                        .onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                  },
-                                  height: 52,
-                                  padding: 16,
-                                  innerPadding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.surfaceContainerHighest
-                                        .withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  thumbDecoration: BoxDecoration(
-                                    color: colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(10),
-                                    boxShadow: UiPerf.preferCheapShadows
-                                        ? null
-                                        : [
-                                            BoxShadow(
-                                              color: colorScheme.shadow
-                                                  .withValues(alpha: 0.1),
-                                              blurRadius: 3,
-                                              offset: const Offset(0, 1),
-                                            ),
-                                          ],
-                                  ),
-                                  isStretch: true,
-                                  duration: UiPerf.preferInstantShellTabs
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  onValueChanged: (v) {
-                                    _syncUrlToTab(v);
-                                    setState(() {
-                                      _selectedTabIndex = v;
-                                      _programmaticTargetPage = v;
-                                    });
-                                    _tabIndexNotifier.value = v;
-                                    final pageDuration =
-                                        UiPerf.preferInstantShellTabs
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 300);
-                                    if (pageDuration == Duration.zero) {
-                                      _pageController.jumpToPage(v);
-                                      if (mounted) {
-                                        setState(
-                                          () => _programmaticTargetPage = null,
-                                        );
-                                      }
-                                    } else {
-                                      _pageController
-                                          .animateToPage(
-                                            v,
-                                            duration: pageDuration,
-                                            curve: Curves.easeInOut,
-                                          )
-                                          .whenComplete(() {
-                                            if (mounted) {
-                                              setState(
-                                                () => _programmaticTargetPage =
-                                                    null,
-                                              );
-                                            }
-                                          });
-                                    }
-                                  },
-                                );
-                              },
-                            ),
-                          ),
+                        child: ListInlineTabs(
+                          index: _selectedTabIndex,
+                          pageController: mobile ? _pageController : null,
+                          onChanged: (index) => _goToTab(index, mobile: mobile),
                         ),
                       ),
                       Expanded(
-                        child: PageView.builder(
-                          controller: _pageController,
-                          itemCount: 3,
-                          onPageChanged: (i) {
-                            if (_programmaticTargetPage != null &&
-                                i != _programmaticTargetPage) {
-                              return;
-                            }
-                            if (_programmaticTargetPage != null) {
-                              setState(() => _programmaticTargetPage = null);
-                            }
-                            setState(() => _selectedTabIndex = i);
-                            _tabIndexNotifier.value = i;
-                            _segmentController.value = i;
-                            _syncUrlToTab(i);
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (notification) {
+                            _trackTabScroll(notification);
+                            return false;
                           },
-                          itemBuilder: (context, i) {
-                            // Lazy: only visited pages mount; keepAlive preserves scroll.
-                            return _KeepAliveTab(
-                              child: switch (i) {
-                                0 => _ExpensesTab(
-                                  groupId: widget.group.id,
-                                  group: widget.group,
-                                  onRefresh: _onRefresh,
-                                  readOnlyPreview: widget.readOnlyPreview,
-                                  previewToken: widget.previewToken,
-                                ),
-                                1 => _BalanceTab(
-                                  groupId: widget.group.id,
-                                  onRefresh: _onRefresh,
-                                  readOnlyPreview: widget.readOnlyPreview,
-                                ),
-                                _ => _PeopleTab(
-                                  groupId: widget.group.id,
-                                  group: widget.group,
-                                  onRefresh: _onRefresh,
-                                  readOnlyPreview: widget.readOnlyPreview,
-                                ),
-                              },
-                            );
-                          },
+                          child: PageView.builder(
+                            controller: _pageController,
+                            itemCount: 3,
+                            onPageChanged: (index) {
+                              if (_programmaticTargetPage == null) {
+                                _selectTab(index);
+                                if (!mobile) _commitTabLocation(index);
+                              }
+                            },
+                            itemBuilder: (context, index) {
+                              // Retain visited pages and their scroll positions.
+                              return _KeepAliveTab(
+                                child: switch (index) {
+                                  0 => _ExpensesTab(
+                                    groupId: widget.group.id,
+                                    group: widget.group,
+                                    onRefresh: _onRefresh,
+                                    readOnlyPreview: widget.readOnlyPreview,
+                                    previewToken: widget.previewToken,
+                                  ),
+                                  1 => _BalanceTab(
+                                    groupId: widget.group.id,
+                                    onRefresh: _onRefresh,
+                                    readOnlyPreview: widget.readOnlyPreview,
+                                  ),
+                                  _ => _PeopleTab(
+                                    groupId: widget.group.id,
+                                    group: widget.group,
+                                    onRefresh: _onRefresh,
+                                    readOnlyPreview: widget.readOnlyPreview,
+                                  ),
+                                },
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ],

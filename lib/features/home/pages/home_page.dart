@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -8,6 +10,7 @@ import 'package:safaeh/safaeh.dart';
 import '../../../core/auth/auth_providers.dart';
 import '../../../core/build_env.dart';
 import '../../../core/database/database_providers.dart';
+import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/shell_nav_layout.dart';
@@ -36,10 +39,16 @@ import '../widgets/home_reorderable_groups_sliver.dart';
 import '../../../domain/domain.dart';
 
 class HomePage extends ConsumerWidget {
-  const HomePage({super.key, this.routeDisplayMode, this.embedded = false});
+  const HomePage({
+    super.key,
+    this.routeDisplayMode,
+    this.embedded = false,
+    this.shellOwnsMobileActions = false,
+  });
 
   final String? routeDisplayMode;
   final bool embedded;
+  final bool shellOwnsMobileActions;
 
   static String _modePathForDisplay(String display) {
     return switch (display) {
@@ -52,7 +61,10 @@ class HomePage extends ConsumerWidget {
     await ref.read(dataSyncServiceProvider.notifier).syncNow();
   }
 
-  Future<void> _showCreateModal(BuildContext context, WidgetRef ref) async {
+  static Future<void> _showCreateModal(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
     final settings = ref.read(hisabSettingsProvidersProvider);
     if (settings == null) {
       if (ref.read(authServiceProvider).isDeviceGuest) {
@@ -94,9 +106,9 @@ class HomePage extends ConsumerWidget {
     ref.read(selectedGroupIdsProvider.notifier).set({});
     switch (action) {
       case 'group':
-        context.push(RoutePaths.groupCreate);
+        unawaited(context.push<void>(RoutePaths.groupCreate));
       case 'personal':
-        context.push(RoutePaths.groupCreatePersonal);
+        unawaited(context.push<void>(RoutePaths.groupCreatePersonal));
       case null:
         return;
     }
@@ -289,7 +301,6 @@ class HomePage extends ConsumerWidget {
     final selectedGroups = ordered != null
         ? ordered.where((g) => selectedIds.contains(g.id)).toList()
         : <Group>[];
-    final localOnly = ref.watch(effectiveLocalOnlyProvider);
     final rawDisplay = ref.watch(homeListDisplayProvider);
     const validDisplays = {'list_separate', 'list_combined'};
     // Setting is the UI source of truth so list-option taps apply immediately.
@@ -741,18 +752,35 @@ class HomePage extends ConsumerWidget {
                 },
               ),
             ),
-            floatingActionButton: _HomeFabCluster(
-              key: const ValueKey<String>('home_fab_cluster'),
-              localOnly: localOnly,
-              onCreate: () => _showCreateModal(context, ref),
-              onScan: (fabOrigin) {
-                clearSelection();
-                showInviteScanner(context, origin: fabOrigin);
-              },
-            ),
+            floatingActionButton:
+                shellOwnsMobileActions &&
+                    !LayoutBreakpoints.isTabletOrWider(context)
+                ? null
+                : const HomeFloatingActions(),
           );
         },
       ),
+    );
+  }
+}
+
+/// Home actions can be mounted by the shell so they stay outside its pager.
+class HomeFloatingActions extends ConsumerWidget {
+  const HomeFloatingActions({super.key, this.visible = true});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!visible) return const SizedBox.shrink();
+    return _HomeFabCluster(
+      key: const ValueKey<String>('home_fab_cluster'),
+      localOnly: ref.watch(effectiveLocalOnlyProvider),
+      onCreate: () => HomePage._showCreateModal(context, ref),
+      onScan: (origin) {
+        ref.read(selectedGroupIdsProvider.notifier).set({});
+        showInviteScanner(context, origin: origin);
+      },
     );
   }
 }
