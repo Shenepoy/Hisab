@@ -8,6 +8,8 @@ import 'package:hisab/core/repository/repository_providers.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/groups/pages/group_create_page.dart';
+import 'package:hisab/features/groups/pages/group_settings_page.dart';
+import 'package:hisab/features/groups/providers/groups_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _name = Key('wizard_name_field');
@@ -84,6 +86,39 @@ void main() {
     expect(await result(), 'new-list');
     expect(repository.budgets, [null]);
   });
+
+  testWidgets('unreadable text never clears a saved budget', (tester) async {
+    final repository = await _openBudget(tester);
+
+    await tester.enterText(find.byType(TextFormField), '12.50');
+    await tester.tap(find.text('done'.tr()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('invalid_number'.tr()), findsOneWidget);
+    expect(find.byType(TextFormField), findsOneWidget);
+    expect(repository.updates, isEmpty);
+  });
+
+  testWidgets('Arabic digits replace the saved budget', (tester) async {
+    final repository = await _openBudget(tester);
+
+    await tester.enterText(find.byType(TextFormField), '١٥٠٠');
+    await tester.tap(find.text('done'.tr()));
+    await tester.pumpAndSettle();
+
+    expect(repository.updates.single.budgetAmountCents, 150000);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('Clear still removes the budget', (tester) async {
+    final repository = await _openBudget(tester);
+
+    await tester.tap(find.text('clear'.tr()));
+    await tester.pumpAndSettle();
+
+    expect(repository.updates.single.budgetAmountCents, isNull);
+    await tester.pump(const Duration(seconds: 10));
+  });
 }
 
 Future<void> _tap(WidgetTester tester, Key key) async {
@@ -125,6 +160,50 @@ Future<Future<String?> Function()> _openFromCaller(
   return () => result;
 }
 
+Future<_GroupRepository> _openBudget(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(420, 1800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final repository = _GroupRepository();
+  final now = DateTime(2026, 12);
+  final list = Group(
+    id: 'g1',
+    name: 'Desk',
+    currencyCode: 'SAR',
+    createdAt: now,
+    updatedAt: now,
+    isPersonal: true,
+    budgetAmountCents: 90000,
+  );
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const GroupSettingsPage(groupId: 'g1'),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await _pump(
+    tester,
+    router,
+    overrides: [
+      groupRepositoryProvider.overrideWithValue(repository),
+      futureGroupProvider('g1').overrideWith((ref) => Stream.value(list)),
+      activeParticipantsByGroupProvider('g1')
+          .overrideWith((ref) => Stream.value(const [])),
+      expensesByGroupProvider('g1')
+          .overrideWith((ref) => Stream.value(const [])),
+      locallyArchivedGroupIdsProvider.overrideWith(
+        (ref) => Stream.value(const <String>{}),
+      ),
+    ],
+  );
+  await tester.tap(find.byIcon(Icons.edit_outlined).last);
+  await tester.pumpAndSettle();
+  return repository;
+}
+
 Future<void> _pump(
   WidgetTester tester,
   GoRouter router, {
@@ -147,6 +226,10 @@ Future<void> _pump(
 
 class _GroupRepository extends Fake implements IGroupRepository {
   final budgets = <int?>[];
+  final updates = <Group>[];
+
+  @override
+  Future<void> update(Group group) async => updates.add(group);
 
   @override
   Future<String> create(
