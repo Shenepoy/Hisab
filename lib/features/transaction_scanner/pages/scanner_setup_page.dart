@@ -282,11 +282,16 @@ class _ScannerSetupPageState extends ConsumerState<ScannerSetupPage> {
           selectedId: _groupId,
           onSelected: (id) => setState(() => _groupId = id),
           onCreatePersonal: () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const GroupCreatePage(isPersonal: true),
+            final createdId = await Navigator.of(context).push<String>(
+              MaterialPageRoute<String>(
+                builder: (_) => const GroupCreatePage(
+                  isPersonal: true,
+                  returnCreatedId: true,
+                ),
               ),
             );
+            if (!mounted || createdId == null) return;
+            setState(() => _groupId = createdId);
           },
           onNext: _groupId == null ? null : () => setState(() => _step = 5),
         );

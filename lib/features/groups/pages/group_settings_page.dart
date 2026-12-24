@@ -31,6 +31,7 @@ import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/form_validators.dart';
+import '../../../core/utils/numeric_input.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/participant_avatar.dart';
 import '../../../core/widgets/sheet_helpers.dart';
@@ -605,8 +606,9 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
               ),
             FilledButton(
               onPressed: () {
-                final text = bodyKey.currentState?.controller.text.trim() ?? '';
-                Navigator.pop(ctx, text);
+                final body = bodyKey.currentState;
+                if (body == null || !body.validate()) return;
+                Navigator.pop(ctx, body.controller.text.trim());
               },
               child: Text('done'.tr()),
             ),
@@ -618,13 +620,13 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
 
     int? newBudgetCents;
     if (result.isNotEmpty) {
-      final value = int.tryParse(result.replaceAll(',', '').trim());
-      if (value != null && value >= 0) {
-        final currency = CurrencyHelpers.fromCode(group.currencyCode);
-        final decimals = currency?.decimalDigits ?? 2;
-        final divisor = CurrencyHelpers.divisorForDecimalDigits(decimals);
-        newBudgetCents = value * divisor;
-      }
+      final value = parseWholeAmount(result);
+      // Only an empty field clears the budget; never unreadable text.
+      if (value == null) return;
+      final currency = CurrencyHelpers.fromCode(group.currencyCode);
+      final decimals = currency?.decimalDigits ?? 2;
+      final divisor = CurrencyHelpers.divisorForDecimalDigits(decimals);
+      newBudgetCents = value * divisor;
     }
 
     if (newBudgetCents == group.budgetAmountCents) return;
@@ -1941,7 +1943,10 @@ class _BudgetSheetBody extends StatefulWidget {
 }
 
 class _BudgetSheetBodyState extends State<_BudgetSheetBody> {
+  final _fieldKey = GlobalKey<FormFieldState<String>>();
   late final TextEditingController controller;
+
+  bool validate() => _fieldKey.currentState?.validate() ?? false;
 
   @override
   void initState() {
@@ -1957,9 +1962,11 @@ class _BudgetSheetBodyState extends State<_BudgetSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return TextFormField(
+      key: _fieldKey,
       controller: controller,
       keyboardType: TextInputType.number,
+      validator: FormValidators.optionalWholeAmount,
       decoration: InputDecoration(
         labelText: 'budget_amount'.tr(),
         hintText: widget.hint,
