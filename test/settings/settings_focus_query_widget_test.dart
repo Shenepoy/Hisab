@@ -161,4 +161,48 @@ void main() {
     );
     expect(collapsedOverlay.isOpen, isFalse);
   });
+
+  testWidgets('every section still builds after the page has scrolled', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = await tester.runAsync(initializeHisabSettings);
+    final router = GoRouter(
+      initialLocation: RoutePaths.settings,
+      routes: [
+        GoRoute(
+          path: RoutePaths.settings,
+          // The shell gives the page this key, which turns on saved scroll
+          // offsets.
+          builder: (_, _) =>
+              const SettingsPage(key: PageStorageKey<String>('shell_settings')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [hisabSettingsProvidersProvider.overrideWithValue(settings)],
+        child: EasyLocalization(
+          path: 'assets/translations',
+          supportedLocales: testSupportedLocales,
+          fallbackLocale: const Locale('en'),
+          startLocale: const Locale('en'),
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = find.byType(ListView).first;
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'drag $i');
+    }
+    expect(find.text('about'.tr()), findsOneWidget);
+  });
 }
