@@ -19,6 +19,7 @@ import '../../../core/platform/ui_perf.dart';
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
 import '../widgets/expense_summary_card.dart';
+import '../widgets/personal_budget_summary.dart';
 import '../widgets/group_section_header.dart';
 import '../../../core/repository/repository_providers.dart';
 import '../../../core/repository/expense_batch_repository.dart';
@@ -447,6 +448,7 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
                 children: [
                   if (widget.group.isArchived) _buildArchivedBanner(context),
                   if (widget.group.isPersonal) ...[
+                    PersonalBudgetSummary(group: widget.group),
                     Expanded(
                       child: _ExpensesTab(
                         groupId: widget.group.id,

@@ -71,6 +71,10 @@ void main() {
 
         await waitForWidget(tester, find.text('Coffee'));
         expect(find.text('Coffee'), findsWidgets);
+
+        // 500 budget - 5.50 spent.
+        await waitForWidget(tester, find.textContaining('494.50'));
+        expect(find.text('Remaining'), findsOneWidget);
       });
 
       // ── Stage: add personal income ──
