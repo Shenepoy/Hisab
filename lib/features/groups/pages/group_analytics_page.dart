@@ -16,6 +16,7 @@ import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/user_text.dart';
 import '../../../core/widgets/anchored_dropdown_chip.dart';
@@ -563,7 +564,7 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
       subtitleFor: (expense, names) {
         final payerName =
             names[expense.payerParticipantId] ?? expense.payerParticipantId;
-        return '${isolateBidi(payerName)} • ${DateFormat.yMMMd().format(expense.date)}';
+        return '${isolateBidi(payerName)} • ${context.formatDate(expense.date, DateFormat.yMMMd)}';
       },
     );
   }
@@ -592,7 +593,7 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
         final tag = expense.hasBlankTag
             ? 'analytics_untagged'.tr()
             : _translateCategoryLike(resolveTagLabel(expense.tag!, data.tags));
-        return '${isolateBidi(tag)} • ${DateFormat.yMMMd().format(expense.date)}';
+        return '${isolateBidi(tag)} • ${context.formatDate(expense.date, DateFormat.yMMMd)}';
       },
     );
   }
@@ -1009,9 +1010,11 @@ class _TrendChartCard extends StatelessWidget {
                       meta,
                       distanceFromEdge: 8,
                     ),
-                    child: Text(
-                      _bucketLabel(visiblePoints[index].start),
-                      style: theme.textTheme.labelSmall,
+                    child: Builder(
+                      builder: (context) => Text(
+                        _bucketLabel(context, visiblePoints[index].start),
+                        style: theme.textTheme.labelSmall,
+                      ),
                     ),
                   );
                 },
@@ -1128,7 +1131,7 @@ class _TrendChartCard extends StatelessWidget {
                         currencyCode,
                       );
                       final datePrefix = itemIndex == 0
-                          ? '${DateFormat.yMMMd().format(referencePoints[pointIndex].start)}\n'
+                          ? '${context.formatDate(referencePoints[pointIndex].start, DateFormat.yMMMd)}\n'
                           : '';
                       return LineTooltipItem(
                         '$datePrefix${isolateBidi(seriesLabel)}: $value',
@@ -1170,7 +1173,7 @@ class _TrendChartCard extends StatelessWidget {
                           distanceFromEdge: 8,
                         ),
                         child: Text(
-                          _bucketLabel(referencePoints[index].start),
+                          _bucketLabel(context, referencePoints[index].start),
                           style: Theme.of(context).textTheme.labelSmall,
                         ),
                       );
@@ -1318,7 +1321,10 @@ class _TrendChartCard extends StatelessWidget {
                           distanceFromEdge: 8,
                         ),
                         child: Text(
-                          _bucketLabel(series.first.points[index].start),
+                          _bucketLabel(
+                            context,
+                            series.first.points[index].start,
+                          ),
                           style: Theme.of(context).textTheme.labelSmall,
                         ),
                       );
@@ -1361,8 +1367,8 @@ class _TrendChartCard extends StatelessWidget {
     }
   }
 
-  String _bucketLabel(DateTime start) {
-    return DateFormat.MMMd().format(start);
+  String _bucketLabel(BuildContext context, DateTime start) {
+    return context.formatDate(start, DateFormat.MMMd);
   }
 
   String _displayLabel(String rawLabel) {

@@ -11,7 +11,6 @@ import 'package:hisab/features/groups/pages/group_analytics_page.dart';
 import 'package:hisab/features/groups/pages/group_detail_page.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
-import 'package:hisab/features/groups/widgets/expense_summary_card.dart';
 import 'package:hisab/features/groups/widgets/group_section_header.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -470,14 +469,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      String? valueOf(String label) => tester
-          .widgetList<ExpenseSummaryCard>(find.byType(ExpenseSummaryCard))
-          .where((card) => card.label == label.tr())
-          .firstOrNull
-          ?.value;
-      expect(valueOf('total_expenses'), contains('90'));
-      expect(valueOf('your_share'), visible ? contains('45') : isNull);
-      expect(valueOf('you_paid'), visible ? contains('90') : isNull);
+      expect(_metricAmount(tester, 'total_expenses'), '90.00');
+      expect(_metricAmount(tester, 'your_share'), visible ? '45.00' : null);
+      expect(_metricAmount(tester, 'you_paid'), visible ? '90.00' : null);
     });
   }
 
@@ -569,19 +563,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      String? amountOf(String key) {
-        final metric = find.byKey(ValueKey('personal_$key'));
-        if (metric.evaluate().isEmpty) return null;
-        final amount = tester.widget<AmountText>(
-          find.descendant(of: metric, matching: find.byType(AmountText)),
-        );
-        return RegExp(r'\d[\d,.]*').stringMatch(amount.data);
-      }
-
-      expect(amountOf('budget_spent'), isNotNull);
-      expect(amountOf(over ? 'budget_over' : 'budget_remaining'), remaining);
-      expect(amountOf(over ? 'budget_remaining' : 'budget_over'), isNull);
-      expect(amountOf('my_budget') != null, budget != null);
+      expect(_metricAmount(tester, 'budget_spent'), isNotNull);
+      expect(
+        _metricAmount(tester, over ? 'budget_over' : 'budget_remaining'),
+        remaining,
+      );
+      expect(
+        _metricAmount(tester, over ? 'budget_remaining' : 'budget_over'),
+        isNull,
+      );
+      expect(_metricAmount(tester, 'my_budget') != null, budget != null);
     });
   }
+}
+
+/// The number shown for one summary metric, or null when it is not shown.
+String? _metricAmount(WidgetTester tester, String labelKey) {
+  final metric = find.byKey(ValueKey('metric_$labelKey'));
+  if (metric.evaluate().isEmpty) return null;
+  final amount = tester.widget<AmountText>(
+    find.descendant(of: metric, matching: find.byType(AmountText)),
+  );
+  return RegExp(r'\d[\d,.]*').stringMatch(amount.data);
 }

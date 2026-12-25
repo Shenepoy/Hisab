@@ -29,6 +29,7 @@ import '../../../core/services/settle_up_service.dart';
 import '../../../core/settings/providers/settings_framework_providers.dart';
 import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/form_validators.dart';
@@ -476,7 +477,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 Text(
                   'created_on'.tr(
                     namedArgs: {
-                      'date': DateFormat.yMMMd().format(group.createdAt),
+                      'date': context.formatDate(
+                        group.createdAt,
+                        DateFormat.yMMMd,
+                      ),
                     },
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -893,7 +897,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         ? 'settlement_frozen_since'.tr().replaceAll(
             '{date}',
             group.settlementFreezeAt != null
-                ? DateFormat.yMMMd().format(group.settlementFreezeAt!)
+                ? context.formatDate(
+                    group.settlementFreezeAt!,
+                    DateFormat.yMMMd,
+                  )
                 : '',
           )
         : 'settlement_freeze_description'.tr();

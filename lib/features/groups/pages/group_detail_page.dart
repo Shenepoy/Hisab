@@ -19,7 +19,6 @@ import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
-import '../widgets/expense_summary_card.dart';
 import '../widgets/personal_budget_summary.dart';
 import '../widgets/group_section_header.dart';
 import '../../../core/repository/repository_providers.dart';
@@ -30,14 +29,12 @@ import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/theme/theme_config.dart';
-import '../../../core/utils/currency_formatter.dart';
 import '../../../core/services/settle_up_service.dart';
 import '../../../core/services/household_service.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/expense_totals.dart';
 import '../../../core/utils/form_validators.dart';
-import '../../../core/utils/numeric_input.dart';
 import '../../../core/utils/user_text.dart';
-import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/app_fab.dart';
 import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/error_content.dart';
@@ -56,6 +53,7 @@ import '../../balance/widgets/balance_list.dart';
 import '../../../domain/domain.dart';
 import '../../../domain/local_self.dart';
 import '../utils/group_icon_utils.dart';
+import '../widgets/summary_metrics.dart';
 
 const double _kTabFabBottomClearance = 96.0;
 
@@ -1018,9 +1016,8 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 : today;
 
             final currencyCode = group.currencyCode;
-            final dateFormat = DateFormat.yMMMMd(context.locale.toString());
             String dateLabel(DateTime date) =>
-                toWesternDigits(dateFormat.format(date));
+                context.formatDate(date, DateFormat.yMMMMd);
             final theme = Theme.of(context);
             final hasActiveListFilters =
                 _tagFilter != null ||
@@ -1052,7 +1049,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
             String dateChipLabel() {
               final filter = _dateRangeFilter;
               if (filter == null) return 'expenses_all_dates'.tr();
-              return formatExpenseDateRangeLabel(filter);
+              return formatExpenseDateRangeLabel(context, filter);
             }
 
             // Flatten: [summary?] [tools] [empty?] + dates/expenses.
@@ -1373,77 +1370,28 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        child: group.isPersonal
-                            ? ExpenseSummaryCard(
-                                label: 'my_expenses'.tr(),
-                                value:
-                                    '${CurrencyFormatter.formatCompactCents(item.totalCents)} $currencyCode',
-                                valueWidget: AmountWithSecondaryDisplay(
-                                  amountCents: item.totalCents,
-                                  groupCurrencyCode: currencyCode,
-                                  softWrap: false,
-                                  maxLines: 1,
-                                ),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (item.knowsSelf) ...[
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: ExpenseSummaryCard(
-                                            label: 'your_share'.tr(),
-                                            value:
-                                                '${CurrencyFormatter.formatCompactCents(item.myShareCents)} $currencyCode',
-                                            valueWidget:
-                                                AmountWithSecondaryDisplay(
-                                                  amountCents:
-                                                      item.myShareCents,
-                                                  groupCurrencyCode:
-                                                      currencyCode,
-                                                  showSecondary: false,
-                                                  softWrap: false,
-                                                  maxLines: 1,
-                                                ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: ExpenseSummaryCard(
-                                            label: 'you_paid'.tr(),
-                                            value:
-                                                '${CurrencyFormatter.formatCompactCents(item.youPaidCents)} $currencyCode',
-                                            valueWidget:
-                                                AmountWithSecondaryDisplay(
-                                                  amountCents:
-                                                      item.youPaidCents,
-                                                  groupCurrencyCode:
-                                                      currencyCode,
-                                                  showSecondary: false,
-                                                  softWrap: false,
-                                                  maxLines: 1,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
-                                  ExpenseSummaryCard(
-                                    label: 'total_expenses'.tr(),
-                                    value:
-                                        '${CurrencyFormatter.formatCompactCents(item.totalCents)} $currencyCode',
-                                    valueWidget: AmountWithSecondaryDisplay(
-                                      amountCents: item.totalCents,
-                                      groupCurrencyCode: currencyCode,
-                                      showSecondary: false,
-                                      softWrap: false,
-                                      maxLines: 1,
-                                    ),
-                                  ),
-                                ],
+                        child: SummaryMetrics(
+                          currencyCode: currencyCode,
+                          metrics: [
+                            if (item.knowsSelf) ...[
+                              (
+                                labelKey: 'your_share',
+                                amountCents: item.myShareCents,
+                                color: theme.colorScheme.primary,
                               ),
+                              (
+                                labelKey: 'you_paid',
+                                amountCents: item.youPaidCents,
+                                color: null,
+                              ),
+                            ],
+                            (
+                              labelKey: 'total_expenses',
+                              amountCents: item.totalCents,
+                              color: null,
+                            ),
+                          ],
+                        ),
                       );
                     case _ExpenseListDateHeaderItem():
                       return Padding(

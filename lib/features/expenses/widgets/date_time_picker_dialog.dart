@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import 'month_gallery_calendar.dart';
 
@@ -185,10 +186,12 @@ class _DateTimePickerSheetContentState
   );
 
   String _summaryLabel(bool use24h) {
-    final format = use24h
-        ? DateFormat.yMMMd().add_Hm()
-        : DateFormat.yMMMd().add_jm();
-    return format.format(_combined);
+    return context.formatDate(
+      _combined,
+      ([locale]) => use24h
+          ? DateFormat.yMMMd(locale).add_Hm()
+          : DateFormat.yMMMd(locale).add_jm(),
+    );
   }
 
   @override
@@ -340,7 +343,7 @@ class _TimePickerPanel extends StatelessWidget {
     final cs = theme.colorScheme;
     final timeValue = () {
       final t = DateTime(2000, 1, 1, hour24, minute);
-      return use24h ? DateFormat.Hm().format(t) : DateFormat.jm().format(t);
+      return context.formatDate(t, use24h ? DateFormat.Hm : DateFormat.jm);
     }();
 
     final captionStyle = theme.textTheme.labelSmall?.copyWith(

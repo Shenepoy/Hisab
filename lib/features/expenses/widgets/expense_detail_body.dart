@@ -9,6 +9,7 @@ import '../../../core/platform/ui_perf.dart';
 import '../../../core/receipt/receipt_image_view.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/theme/accent_style.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/participant_avatar.dart';
 
@@ -16,7 +17,6 @@ import 'package:hisab/core/settings/providers/settings_framework_providers.dart'
 
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/expense_display_title.dart';
-import '../../../core/utils/numeric_input.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/widgets/user_text.dart';
 import '../../../domain/domain.dart';
@@ -554,9 +554,6 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
       surface: headerSurface,
       customTags: customTags,
     );
-    final dateFormat = use24HourFormat
-        ? DateFormat.yMMMEd(context.locale.toString()).add_Hm()
-        : DateFormat.yMMMEd(context.locale.toString()).add_jm();
     // Display in device timezone: stored date is UTC, convert for display.
     final localDate = expense.date.isUtc
         ? expense.date.toLocal()
@@ -637,7 +634,12 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      toWesternDigits(dateFormat.format(localDate)),
+                      context.formatDate(
+                        localDate,
+                        ([locale]) => use24HourFormat
+                            ? DateFormat.yMMMEd(locale).add_Hm()
+                            : DateFormat.yMMMEd(locale).add_jm(),
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w500,

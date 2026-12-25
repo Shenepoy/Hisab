@@ -32,6 +32,7 @@ import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/theme/accent_style.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/even_split.dart';
 import '../../../core/utils/form_validators.dart';
@@ -2250,9 +2251,10 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
   Widget _buildDateTimeField(BuildContext context, {String? label}) {
     final theme = Theme.of(context);
     final use24h = ref.watch(use24HourFormatProvider);
-    final dateLabel = DateFormat.MMMd().format(_date);
-    final timeLabel = (use24h ? DateFormat.Hm() : DateFormat.jm()).format(
+    final dateLabel = context.formatDate(_date, DateFormat.MMMd);
+    final timeLabel = context.formatDate(
       _date,
+      use24h ? DateFormat.Hm : DateFormat.jm,
     );
     final compactLabel = '$dateLabel · $timeLabel';
     final effectiveLabel = label ?? 'date_and_time'.tr();

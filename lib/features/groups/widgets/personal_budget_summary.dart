@@ -2,12 +2,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/expense_totals.dart';
-import '../../../core/widgets/amount_text.dart';
 import '../../../domain/domain.dart';
 import '../providers/groups_provider.dart';
+import 'summary_metrics.dart';
 
 /// What a personal list has spent and, when it has a budget, what is left.
 ///
@@ -48,18 +47,18 @@ class PersonalBudgetSummary extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          SummaryMetrics(
+            currencyCode: group.currencyCode,
+            metrics: [
               if (budget != null)
-                _metric(
-                  context,
-                  over ? 'budget_over' : 'budget_remaining',
-                  (budget - spent).abs(),
+                (
+                  labelKey: over ? 'budget_over' : 'budget_remaining',
+                  amountCents: (budget - spent).abs(),
                   color: over ? colors.error : colors.primary,
                 ),
-              _metric(context, 'budget_spent', spent),
-              if (budget != null) _metric(context, 'my_budget', budget),
+              (labelKey: 'budget_spent', amountCents: spent, color: null),
+              if (budget != null)
+                (labelKey: 'my_budget', amountCents: budget, color: null),
             ],
           ),
           if (budget != null) ...[
@@ -74,41 +73,6 @@ class PersonalBudgetSummary extends ConsumerWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _metric(
-    BuildContext context,
-    String labelKey,
-    int amountCents, {
-    Color? color,
-  }) {
-    final text = Theme.of(context).textTheme;
-    return Expanded(
-      key: ValueKey('personal_$labelKey'),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(labelKey.tr(), maxLines: 1, style: text.bodyMedium),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: AmountText(
-                CurrencyFormatter.formatCents(amountCents, group.currencyCode),
-                style: text.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                ),
-                maxLines: 1,
-                softWrap: false,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

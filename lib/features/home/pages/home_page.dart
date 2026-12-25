@@ -15,6 +15,7 @@ import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/shell_nav_layout.dart';
 import '../../../core/debug/debug_menu.dart';
 import '../../../core/theme/theme_providers.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/widgets/app_fab.dart';
 import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/sheet_option_tile.dart';
@@ -330,8 +331,8 @@ class HomePage extends ConsumerWidget {
     final settings = ref.read(hisabSettingsProvidersProvider);
     String? formatCreatedDateLabel(DateTime date) {
       if (!showCreatedAt) return null;
-      final day = DateFormat.d().format(date);
-      final month = DateFormat.MMM().format(date);
+      final day = context.formatDate(date, DateFormat.d);
+      final month = context.formatDate(date, DateFormat.MMM);
       return '$day\n$month';
     }
 
