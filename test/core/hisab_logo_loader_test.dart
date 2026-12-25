@@ -81,6 +81,122 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('the launch logo', () {
+    late ValueNotifier<Widget> body;
+    setUp(() => body = ValueNotifier(const Center(child: HisabLogoLoader())));
+    tearDown(() => body.dispose());
+
+    Future<void> open(WidgetTester tester, {bool stillLogo = false}) =>
+        tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: stillLogo),
+            child: MobileStartupSplash(
+              child: Builder(
+                builder: (context) {
+                  MobileStartupSplash.pageBuilt(context);
+                  return Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: ValueListenableBuilder(
+                      valueListenable: body,
+                      builder: (_, value, _) => value,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+    final logo = find.byWidgetPredicate(
+      (widget) => widget is HisabLogoLoader && widget.size == 64,
+    );
+    Future<void> play(WidgetTester tester, int milliseconds) async {
+      for (var t = 0; t < milliseconds; t += 20) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    testWidgets('finishes a loop even when the page is ready at once', (
+      tester,
+    ) async {
+      body.value = const Text('Trip');
+      await open(tester);
+      await play(tester, 1400);
+      expect(logo, findsOneWidget);
+      await play(tester, 100);
+      expect(logo, findsNothing);
+      expect(find.text('Trip'), findsOneWidget);
+    });
+
+    testWidgets('does not skip part of a loop when startup is busy', (
+      tester,
+    ) async {
+      body.value = const Text('Trip');
+      await open(tester);
+      await play(tester, 400);
+      await tester.pump(const Duration(seconds: 2));
+      await play(tester, 900);
+      expect(logo, findsOneWidget);
+      await play(tester, 200);
+      expect(logo, findsNothing);
+    });
+
+    testWidgets('waits for the page instead of showing its smaller loader', (
+      tester,
+    ) async {
+      await open(tester);
+      await play(tester, 1800);
+      expect(logo, findsOneWidget);
+      // The logo is resting after its first loop, so the page opens at once.
+      body.value = const Text('Trip');
+      await play(tester, 100);
+      expect(find.byType(HisabLogoLoader), findsNothing);
+    });
+
+    testWidgets('never leaves in the middle of a second loop', (tester) async {
+      await open(tester);
+      await play(tester, 3000);
+      body.value = const Text('Trip');
+      await play(tester, 700);
+      expect(logo, findsOneWidget);
+      await play(tester, 500);
+      expect(find.byType(HisabLogoLoader), findsNothing);
+    });
+
+    testWidgets('gives up on a page that keeps loading', (tester) async {
+      await open(tester);
+      await play(tester, 3900);
+      expect(logo, findsOneWidget);
+      await play(tester, 200);
+      expect(logo, findsNothing);
+      expect(find.byType(HisabLogoLoader), findsOneWidget);
+    });
+
+    testWidgets('ignores loaders on hidden tabs', (tester) async {
+      body.value = const Stack(
+        textDirection: TextDirection.ltr,
+        children: [
+          Text('Trip'),
+          Offstage(child: HisabLogoLoader()),
+          TickerMode(enabled: false, child: HisabLogoLoader()),
+        ],
+      );
+      await open(tester);
+      await play(tester, 1500);
+      expect(logo, findsNothing);
+    });
+
+    testWidgets('does not hold the page when motion is reduced', (
+      tester,
+    ) async {
+      await open(tester, stillLogo: true);
+      await play(tester, 300);
+      expect(logo, findsOneWidget);
+      body.value = const Text('Trip');
+      await play(tester, 100);
+      expect(logo, findsNothing);
+    });
+  });
+
   testWidgets(
     'both motions paint on the AMOLED canvas and respect reduced motion',
     (tester) async {

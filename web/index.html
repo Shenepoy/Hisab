@@ -157,9 +157,31 @@
         status.textContent = arabic ? 'يستغرق فتح حساب وقتًا أطول من المعتاد.' : 'Hisab is taking longer to open.';
         retry.hidden = false;
       }, 15000);
+      // Keep the logo until the page has its content and the current loop is
+      // complete. An older cached app never reports content, so stop waiting.
+      var loop = 1600;
+      var loopStart = null;
+      var leaving = false;
+      var logo = document.querySelector('#hisab-boot-splash img');
+      function startLoop() {
+        if (/loading-wedge/.test(logo.currentSrc)) loopStart = performance.now();
+      }
+      if (logo) {
+        if (logo.complete) startLoop();
+        else logo.addEventListener('load', startLoop, { once: true });
+      }
+      function leaveAfterLoop() {
+        if (leaving) return;
+        leaving = true;
+        var phase = loopStart !== null ? (performance.now() - loopStart) % loop : loop;
+        // The wedges are all back in place for the last tenth of a loop.
+        setTimeout(function () { splash.remove(); }, Math.max(0, 0.92 * loop - phase));
+      }
+      window.addEventListener('hisab-content-ready', leaveAfterLoop, { once: true });
       window.addEventListener('flutter-first-frame', function () {
         window.clearTimeout(slowStart);
-        splash.remove();
+        if (!retry.hidden) return splash.remove();
+        setTimeout(leaveAfterLoop, 4000);
       }, { once: true });
     })();
   </script>

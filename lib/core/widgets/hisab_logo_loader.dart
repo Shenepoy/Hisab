@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 enum HisabLoaderMotion {
@@ -18,6 +20,8 @@ class HisabLogoLoader extends StatefulWidget {
     this.size = 36,
     this.motion = HisabLoaderMotion.wedgeRelay,
     this.semanticsLabel,
+    this.onLoop,
+    this.resting = false,
   }) : assert(size > 0);
 
   const HisabLogoLoader.receipt({
@@ -25,11 +29,24 @@ class HisabLogoLoader extends StatefulWidget {
     this.size = 36,
     this.semanticsLabel,
   }) : assert(size > 0),
-       motion = HisabLoaderMotion.receiptFeed;
+       motion = HisabLoaderMotion.receiptFeed,
+       onLoop = null,
+       resting = false;
+
+  /// Every piece is back in place from here to the end of a loop.
+  static const restPhase = 0.9;
 
   final double size;
   final HisabLoaderMotion motion;
   final String? semanticsLabel;
+
+  /// Called when a loop is complete. Setting it also makes the logo resume
+  /// where it paused after a dropped frame, so no part of a loop is skipped.
+  final VoidCallback? onLoop;
+
+  /// Pauses the logo where it is. Only set this from [onLoop], while every
+  /// piece is in place.
+  final bool resting;
 
   @override
   State<HisabLogoLoader> createState() => _HisabLogoLoaderState();
@@ -37,7 +54,11 @@ class HisabLogoLoader extends StatefulWidget {
 
 class _HisabLogoLoaderState extends State<HisabLogoLoader>
     with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this);
+  static const _longestStep = Duration(milliseconds: 100);
+
+  final _phase = ValueNotifier<double>(0);
+  late final Ticker _ticker = createTicker(_tick);
+  Duration _lastTick = Duration.zero;
   bool _reducedMotion = false;
 
   @override
@@ -50,23 +71,39 @@ class _HisabLogoLoaderState extends State<HisabLogoLoader>
   @override
   void didUpdateWidget(HisabLogoLoader oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.motion != oldWidget.motion) {
-      _clock.reset();
-      _updateClock();
-    }
+    if (widget.motion != oldWidget.motion) _phase.value = 0;
+    if (widget.resting != oldWidget.resting) _updateClock();
   }
 
   void _updateClock() {
-    if (_reducedMotion || !TickerMode.valuesOf(context).enabled) {
-      _clock.stop();
-    } else if (!_clock.isAnimating) {
-      _clock.repeat(period: widget.motion.duration);
+    if (_reducedMotion ||
+        widget.resting ||
+        !TickerMode.valuesOf(context).enabled) {
+      _ticker.stop();
+    } else if (!_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    var step = elapsed - _lastTick;
+    _lastTick = elapsed;
+    if (widget.onLoop != null && step > _longestStep) step = _longestStep;
+    final before = _phase.value;
+    final after =
+        before + step.inMicroseconds / widget.motion.duration.inMicroseconds;
+    _phase.value = after % 1;
+    if (before < HisabLogoLoader.restPhase &&
+        after >= HisabLogoLoader.restPhase) {
+      widget.onLoop?.call();
     }
   }
 
   @override
   void dispose() {
-    _clock.dispose();
+    _ticker.dispose();
+    _phase.dispose();
     super.dispose();
   }
 
@@ -82,7 +119,7 @@ class _HisabLogoLoaderState extends State<HisabLogoLoader>
       dimension: widget.size,
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _HisabLogoPainter(widget.motion, _clock, _reducedMotion),
+          painter: _HisabLogoPainter(widget.motion, _phase, _reducedMotion),
         ),
       ),
     ),
@@ -94,7 +131,7 @@ class _HisabLogoPainter extends CustomPainter {
     : super(repaint: clock);
 
   final HisabLoaderMotion motion;
-  final Animation<double> clock;
+  final ValueListenable<double> clock;
   final bool still;
 
   static const _orange = Color(0xFFD64C24);

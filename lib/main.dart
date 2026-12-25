@@ -115,7 +115,7 @@ void main() {
           ),
         );
         runApp(
-          MobileStartupSplash.isSupported
+          kIsWeb || MobileStartupSplash.isSupported
               ? MobileStartupSplash(child: app)
               : app,
         );
