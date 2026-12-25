@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -446,11 +447,7 @@ class _PermissionStep extends StatelessWidget {
         if (!listenerEnabled)
           Center(
             child: checking
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const HisabLogoLoader(size: 20)
                 : TextButton(
                     onPressed: onCheckAgain,
                     child: Text('scanner_check_again'.tr()),
@@ -739,7 +736,7 @@ class _DestinationStep extends ConsumerWidget {
         const SizedBox(height: 12),
         Expanded(
           child: groupsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(child: HisabLogoLoader()),
             error: (e, _) => Text('$e'),
             data: (groups) {
               final list = groups.where((g) => !g.isArchived).toList();

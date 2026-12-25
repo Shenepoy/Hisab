@@ -4,20 +4,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:hisab/core/widgets/amount_text.dart';
 import 'package:hisab/core/widgets/anchored_dropdown_chip.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/groups/pages/group_analytics_page.dart';
 import 'package:hisab/features/groups/pages/group_detail_page.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
-import 'package:hisab/features/groups/widgets/expense_summary_card.dart';
 import 'package:hisab/features/groups/widgets/group_section_header.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import '../widget_test_helpers.dart';
 
 void main() {
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting();
     EasyLocalization.logger.enableBuildModes = [];
   });
 
@@ -86,8 +88,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.analytics_outlined), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.analytics_outlined));
+    await tester.tap(find.byKey(const Key('group_detail_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('analytics'.tr()));
     await tester.pumpAndSettle();
 
     expect(find.byType(GroupAnalyticsPage), findsOneWidget);
@@ -466,14 +469,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      String? valueOf(String label) => tester
-          .widgetList<ExpenseSummaryCard>(find.byType(ExpenseSummaryCard))
-          .where((card) => card.label == label.tr())
-          .firstOrNull
-          ?.value;
-      expect(valueOf('total_expenses'), contains('90'));
-      expect(valueOf('your_share'), visible ? contains('45') : isNull);
-      expect(valueOf('you_paid'), visible ? contains('90') : isNull);
+      expect(_metricAmount(tester, 'total_expenses'), '90.00');
+      expect(_metricAmount(tester, 'your_share'), visible ? '45.00' : null);
+      expect(_metricAmount(tester, 'you_paid'), visible ? '90.00' : null);
     });
   }
 
@@ -565,21 +563,32 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final cards = {
-        for (final card in tester.widgetList<ExpenseSummaryCard>(
-          find.byType(ExpenseSummaryCard),
-        ))
-          card.label: card.value,
-      };
-      expect(cards, contains('budget_spent'.tr()));
-      final left = over ? 'budget_over' : 'budget_remaining';
-      final other = over ? 'budget_remaining' : 'budget_over';
-      expect(cards, isNot(contains(other.tr())));
+      expect(_metricAmount(tester, 'personal_budget_spent'), isNotNull);
       expect(
-        RegExp(r'\d[\d,.]*').stringMatch(cards[left.tr()] ?? ''),
+        _metricAmount(
+          tester,
+          over ? 'personal_budget_over' : 'personal_budget_remaining',
+        ),
         remaining,
       );
-      expect(cards.containsKey('my_budget'.tr()), budget != null);
+      expect(
+        _metricAmount(
+          tester,
+          over ? 'personal_budget_remaining' : 'personal_budget_over',
+        ),
+        isNull,
+      );
+      expect(_metricAmount(tester, 'my_budget') != null, budget != null);
     });
   }
+}
+
+/// The number shown for one summary metric, or null when it is not shown.
+String? _metricAmount(WidgetTester tester, String labelKey) {
+  final metric = find.byKey(ValueKey('metric_$labelKey'));
+  if (metric.evaluate().isEmpty) return null;
+  final amount = tester.widget<AmountText>(
+    find.descendant(of: metric, matching: find.byType(AmountText)),
+  );
+  return RegExp(r'\d[\d,.]*').stringMatch(amount.data);
 }

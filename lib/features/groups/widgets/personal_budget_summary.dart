@@ -2,13 +2,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/expense_totals.dart';
-import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../domain/domain.dart';
 import '../providers/groups_provider.dart';
-import 'expense_summary_card.dart';
+import 'summary_metrics.dart';
 
 /// What a personal list has spent and, when it has a budget, what is left.
 ///
@@ -44,63 +42,43 @@ class PersonalBudgetSummary extends ConsumerWidget {
     final over = budget != null && spent > budget;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (budget != null) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _card(
-                    context,
-                    over ? 'budget_over' : 'budget_remaining',
-                    (budget - spent).abs(),
-                    color: over ? colors.error : null,
-                  ),
+          SummaryMetrics(
+            currencyCode: group.currencyCode,
+            metrics: [
+              if (budget != null)
+                (
+                  labelKey: over
+                      ? 'personal_budget_over'
+                      : 'personal_budget_remaining',
+                  amountCents: (budget - spent).abs(),
+                  color: over ? colors.error : colors.primary,
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: _card(context, 'my_budget', budget)),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-          _card(context, 'budget_spent', spent),
+              (
+                labelKey: 'personal_budget_spent',
+                amountCents: spent,
+                color: null,
+              ),
+              if (budget != null)
+                (labelKey: 'my_budget', amountCents: budget, color: null),
+            ],
+          ),
           if (budget != null) ...[
             const SizedBox(height: 8),
             LinearProgressIndicator(
               value: (spent / budget).clamp(0.0, 1.0),
-              minHeight: 4,
+              minHeight: 2,
               borderRadius: BorderRadius.circular(2),
               color: over ? colors.error : colors.primary,
-              backgroundColor: colors.surfaceContainerHighest,
+              backgroundColor: colors.secondaryContainer,
               semanticsLabel: 'my_budget'.tr(),
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _card(
-    BuildContext context,
-    String labelKey,
-    int amountCents, {
-    Color? color,
-  }) {
-    return ExpenseSummaryCard(
-      key: ValueKey('personal_$labelKey'),
-      label: labelKey.tr(),
-      value: CurrencyFormatter.formatCents(amountCents, group.currencyCode),
-      valueWidget: AmountWithSecondaryDisplay(
-        amountCents: amountCents,
-        groupCurrencyCode: group.currencyCode,
-        primaryStyle: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(fontWeight: FontWeight.w600, color: color),
-        showSecondary: false,
-        softWrap: false,
-        maxLines: 1,
       ),
     );
   }

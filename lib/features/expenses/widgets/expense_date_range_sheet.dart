@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/layout/layout_breakpoints.dart';
 import '../../../core/layout/responsive_sheet.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/widgets/sheet_helpers.dart';
 import 'month_gallery_calendar.dart';
 
@@ -33,14 +34,14 @@ DateTimeRange _clampRange(
 }
 
 /// Formats a filter chip / summary label for a date range (single day or span).
-String formatExpenseDateRangeLabel(DateTimeRange range) {
+String formatExpenseDateRangeLabel(BuildContext context, DateTimeRange range) {
   final start = _dateOnly(range.start);
   final end = _dateOnly(range.end);
-  if (_sameDay(start, end)) return DateFormat.yMMMd().format(start);
+  if (_sameDay(start, end)) return context.formatDate(start, DateFormat.yMMMd);
   if (start.year == end.year) {
-    return '${DateFormat.MMMd().format(start)} – ${DateFormat.MMMd().format(end)}';
+    return '${context.formatDate(start, DateFormat.MMMd)} – ${context.formatDate(end, DateFormat.MMMd)}';
   }
-  return '${DateFormat.yMMMd().format(start)} – ${DateFormat.yMMMd().format(end)}';
+  return '${context.formatDate(start, DateFormat.yMMMd)} – ${context.formatDate(end, DateFormat.yMMMd)}';
 }
 
 /// Preset + calendar sheet for a single day or date range.
@@ -278,7 +279,7 @@ class _ExpenseDateRangeSheetBodyState
     final pending = _pendingRange;
     final summary = pending == null
         ? 'expenses_all_dates'.tr()
-        : formatExpenseDateRangeLabel(pending);
+        : formatExpenseDateRangeLabel(context, pending);
 
     final calendar = MonthGalleryCalendar(
       visibleMonth: _visibleMonth,

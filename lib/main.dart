@@ -23,6 +23,8 @@ import 'core/database/powersync_schema.dart' as ps;
 import 'core/settings/initial_language.dart';
 import 'core/settings/providers/settings_framework_providers.dart';
 import 'core/settings/settings_definitions.dart';
+import 'core/startup/mobile_startup_splash.dart';
+import 'core/theme/app_fonts.dart';
 
 /// Web accessibility semantics are expensive on iOS Safari.
 /// Keep disabled by default and allow explicit opt-in per build.
@@ -65,6 +67,7 @@ void main() {
           );
         }
         EasyLocalization.logger.enableBuildModes = [];
+        registerFontLicenses();
 
         initImagePicker();
         final settingsProviders = await initializeHisabSettings();
@@ -86,34 +89,35 @@ void main() {
                 ),
               );
 
-        runApp(
-          EasyLocalization(
-            supportedLocales: const [Locale('en'), Locale('ar')],
-            path: 'assets/translations',
-            fallbackLocale: const Locale('en'),
-            startLocale: startLocale,
-            saveLocale: false,
-            child: ProviderScope(
-              overrides: [
-                powerSyncDatabaseProvider.overrideWithValue(db),
-                if (settingsProviders != null) ...[
-                  settingsControllerProvider.overrideWithValue(
-                    settingsProviders.controller,
-                  ),
-                  settingsSearchIndexProvider.overrideWithValue(
-                    settingsProviders.searchIndex,
-                  ),
-                  settingsProvidersProvider.overrideWithValue(
-                    settingsProviders,
-                  ),
-                  hisabSettingsProvidersProvider.overrideWithValue(
-                    settingsProviders,
-                  ),
-                ],
+        final app = EasyLocalization(
+          supportedLocales: const [Locale('en'), Locale('ar')],
+          path: 'assets/translations',
+          fallbackLocale: const Locale('en'),
+          startLocale: startLocale,
+          saveLocale: false,
+          child: ProviderScope(
+            overrides: [
+              powerSyncDatabaseProvider.overrideWithValue(db),
+              if (settingsProviders != null) ...[
+                settingsControllerProvider.overrideWithValue(
+                  settingsProviders.controller,
+                ),
+                settingsSearchIndexProvider.overrideWithValue(
+                  settingsProviders.searchIndex,
+                ),
+                settingsProvidersProvider.overrideWithValue(settingsProviders),
+                hisabSettingsProvidersProvider.overrideWithValue(
+                  settingsProviders,
+                ),
               ],
-              child: const _LocaleSync(child: App()),
-            ),
+            ],
+            child: const _LocaleSync(child: App()),
           ),
+        );
+        runApp(
+          kIsWeb || MobileStartupSplash.isSupported
+              ? MobileStartupSplash(child: app)
+              : app,
         );
 
         if (kIsWeb && enableWebSemantics) {
@@ -139,7 +143,25 @@ void main() {
         );
       } else {
         ensureHisabWidgetsBinding();
-        await runAppBootstrap();
+        if (MobileStartupSplash.isSupported) {
+          runApp(const MobileStartupSplash());
+          try {
+            await runAppBootstrap();
+          } catch (_) {
+            final arabic =
+                PlatformDispatcher.instance.locale.languageCode == 'ar';
+            runApp(
+              CrashErrorPanel(
+                message: arabic
+                    ? 'تعذّر فتح حساب. حاول فتح التطبيق مجددًا.'
+                    : 'Hisab could not open. Try opening the app again.',
+              ),
+            );
+            rethrow;
+          }
+        } else {
+          await runAppBootstrap();
+        }
       }
     },
     (error, stack) {

@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/motion/app_motion.dart';
@@ -61,22 +62,18 @@ class ExpenseFormPhotosSection extends StatelessWidget {
             ),
             if (_scanningReceipt) ...[
               const SizedBox(width: 12),
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
+              const ExcludeSemantics(child: HisabLogoLoader.receipt(size: 14)),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  'receipt_scanning'.tr(),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'receipt_scanning'.tr(),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               TextButton(
@@ -267,14 +264,9 @@ class _PhotoThumbnail extends StatelessWidget {
                   color: Colors.black38,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Center(
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.onPrimary,
-                    ),
+                child: const Center(
+                  child: ExcludeSemantics(
+                    child: HisabLogoLoader.receipt(size: 22),
                   ),
                 ),
               ),

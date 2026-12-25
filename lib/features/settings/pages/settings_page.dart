@@ -336,6 +336,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // The shell keeps one const instance, so depend on the locale here to
+    // rebuild when the language changes.
+    EasyLocalization.of(context);
     final settings = _settings;
     if (settings == null) {
       return Scaffold(

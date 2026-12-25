@@ -27,6 +27,7 @@ class AnchoredDropdownChip<T> extends StatelessWidget {
     required this.onSelected,
     this.active = false,
     this.expand = false,
+    this.compact = false,
   });
 
   final IconData icon;
@@ -40,6 +41,9 @@ class AnchoredDropdownChip<T> extends StatelessWidget {
 
   /// When true, fills the parent width and ellipsizes the label (for dense rows).
   final bool expand;
+
+  /// When true, shows only the icon and keeps the label for screen readers.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +88,15 @@ class AnchoredDropdownChip<T> extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: labelStyle,
         );
+
+        if (compact) {
+          return IconButton(
+            tooltip: label,
+            icon: Icon(icon),
+            color: active ? cs.primary : cs.onSurface,
+            onPressed: controller.isOpen ? controller.close : controller.open,
+          );
+        }
 
         return Material(
           color: bg,

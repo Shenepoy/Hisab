@@ -35,4 +35,9 @@ void main() {
       expect(parseWholeAmount(text), isNull, reason: text);
     }
   });
+
+  test('rewrites only the digits of a date', () {
+    expect(toWesternDigits('٢٥ ديسمبر ٢٠٢٦'), '25 ديسمبر 2026');
+    expect(toWesternDigits('25 December 2026'), '25 December 2026');
+  });
 }

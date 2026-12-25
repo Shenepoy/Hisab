@@ -16,6 +16,7 @@ import 'core/debug/integration_test_mode.dart';
 import 'core/layout/layout_breakpoints.dart';
 import 'core/motion/app_motion.dart';
 import 'core/navigation/app_router.dart';
+import 'core/startup/mobile_startup_splash.dart';
 import 'core/theme/app_scroll_behavior.dart';
 import 'core/theme/theme_providers.dart';
 import 'core/widgets/back_button_keyboard_dismiss.dart';
@@ -198,6 +199,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           builder: (context, child) {
+            if (child != null) MobileStartupSplash.pageBuilt(context);
             final isRtl = context.locale.languageCode == 'ar';
             final isDebug = ref.watch(showDebugMenuProvider);
             final content = BackButtonKeyboardDismiss(

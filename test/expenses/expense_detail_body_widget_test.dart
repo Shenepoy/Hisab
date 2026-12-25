@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:hisab/core/services/household_service.dart';
 import 'package:hisab/features/expenses/widgets/expense_detail_body.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
   final now = DateTime(2025, 1, 15);
@@ -16,7 +18,8 @@ void main() {
   late List<Participant> testParticipants;
   late Group testGroup;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting();
     EasyLocalization.logger.enableBuildModes = [];
   });
 
@@ -277,7 +280,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(HisabLogoLoader), findsOneWidget);
     expect(find.text('Alice'), findsNothing);
   });
 

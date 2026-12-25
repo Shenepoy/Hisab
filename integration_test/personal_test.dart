@@ -101,7 +101,7 @@ void main() {
 
       // ── Stage: open personal settings ──
       await stage('open personal settings', () async {
-        await tapAndSettle(tester, find.byIcon(Icons.settings).last);
+        await openGroupSettings(tester);
         await pumpAndSettleWithTimeout(tester);
         // Personal list settings page uses the group settings page,
         // which shows the list name in the group header.

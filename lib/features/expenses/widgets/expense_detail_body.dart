@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,7 @@ import '../../../core/platform/ui_perf.dart';
 import '../../../core/receipt/receipt_image_view.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/theme/accent_style.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/participant_avatar.dart';
 
@@ -81,7 +83,7 @@ class ExpenseDetailBody extends ConsumerWidget {
             // Wait for group so personal lists don't briefly flash Paid By/Split.
             final group = groupAsync.asData?.value;
             if (group == null && groupAsync.isLoading) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: HisabLogoLoader());
             }
             final nameOf = {for (final p in participants) p.id: p.name};
             final avatarOf = {for (final p in participants) p.id: p.avatarId};
@@ -259,12 +261,12 @@ class ExpenseDetailBody extends ConsumerWidget {
               children: children,
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
+          error: (_, _) => const Center(child: HisabLogoLoader()),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
+      error: (_, _) => const Center(child: HisabLogoLoader()),
     );
   }
 
@@ -552,9 +554,6 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
       surface: headerSurface,
       customTags: customTags,
     );
-    final dateFormat = use24HourFormat
-        ? DateFormat('EEE, MMM d, yyyy').add_Hm()
-        : DateFormat('EEE, MMM d, yyyy').add_jm();
     // Display in device timezone: stored date is UTC, convert for display.
     final localDate = expense.date.isUtc
         ? expense.date.toLocal()
@@ -635,7 +634,12 @@ class ExpenseDetailBodyHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      dateFormat.format(localDate),
+                      context.formatDate(
+                        localDate,
+                        ([locale]) => use24HourFormat
+                            ? DateFormat.yMMMEd(locale).add_Hm()
+                            : DateFormat.yMMMEd(locale).add_jm(),
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w500,

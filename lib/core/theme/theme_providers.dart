@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'accent_style.dart';
+import 'app_fonts.dart';
 import 'experiment_styles.dart';
 import 'flex_theme_builder.dart';
+import 'theme_config.dart';
 import '../debug/debug_menu.dart';
 import '../settings/providers/settings_framework_providers.dart';
 
@@ -84,7 +86,10 @@ AppThemes appThemes(Ref ref) {
       ),
       subtleAccents: subtleAccentsValue,
     );
-    return AppThemes(light: lightTheme, dark: darkTheme);
+    return AppThemes(
+      light: withAppFonts(lightTheme),
+      dark: withAppFonts(darkTheme),
+    );
   }
 
   // Indices 1..5: per-style Material 3 themes.
@@ -94,8 +99,17 @@ AppThemes appThemes(Ref ref) {
     fontSizeScale: fontSizeScaleValue,
   );
   return AppThemes(
-    light: withAccentStyle(result.light, subtleAccents: subtleAccentsValue),
-    dark: withAccentStyle(result.dark, subtleAccents: subtleAccentsValue),
+    light: withAppFonts(
+      withAccentStyle(result.light, subtleAccents: subtleAccentsValue),
+    ),
+    dark: withAppFonts(
+      withAccentStyle(
+        themeModeValue == 'amoled'
+            ? ThemeConfig.withAmoledBackground(result.dark)
+            : result.dark,
+        subtleAccents: subtleAccentsValue,
+      ),
+    ),
   );
 }
 

@@ -4,12 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/expenses/widgets/expense_detail_body.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
   final now = DateTime(2025, 1, 15, 12, 0);
   late Expense testExpense;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting();
     EasyLocalization.logger.enableBuildModes = [];
   });
 

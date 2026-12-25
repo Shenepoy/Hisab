@@ -197,7 +197,7 @@ void main() {
 
       // ── Stage: open settings ──
       await stage('open settings', () async {
-        await tapAndSettle(tester, find.byIcon(Icons.settings).last);
+        await openGroupSettings(tester);
         await waitForWidget(tester, find.text('Group Settings'));
         expect(find.text('Group Settings'), findsOneWidget);
       });
@@ -309,7 +309,7 @@ void main() {
         await waitForWidget(tester, find.text('Expenses'));
         expect(find.byIcon(Icons.add), findsNothing);
 
-        await tapAndSettle(tester, find.byIcon(Icons.settings).last);
+        await openGroupSettings(tester);
         await waitForWidget(tester, find.text('Group Settings'));
         await scrollUntilVisible(tester, allowAddExpenseText);
         if (!addExpenseSwitchValue()) {
@@ -371,7 +371,7 @@ void main() {
       // ── Stage: freeze settlements ──
       await stage('freeze settlements', () async {
         // Go to settings (might be on Balance or Expenses tab)
-        await tapAndSettle(tester, find.byIcon(Icons.settings).last);
+        await openGroupSettings(tester);
         await waitForWidget(tester, find.text('Group Settings'));
 
         // Find and toggle the settlement freeze switch
@@ -467,9 +467,7 @@ void main() {
             await tapAndSettle(tester, expensesTab);
             await pumpAndSettleWithTimeout(tester);
           }
-          final settingsIcon = find.byIcon(Icons.settings);
-          await waitForWidget(tester, settingsIcon);
-          await tapAndSettle(tester, settingsIcon.last);
+          await openGroupSettings(tester);
           await waitForWidget(tester, find.text('Group Settings'));
         }
 

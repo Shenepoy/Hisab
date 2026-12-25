@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -406,7 +407,8 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage>
         key: _themeRippleHostKey,
         fit: StackFit.expand,
         children: [
-          const OnboardingSkyBackdrop(),
+          if (ref.watch(settings.provider(themeModeSettingDef)) != 'amoled')
+            const OnboardingSkyBackdrop(),
           // Chrome only (no Flame meadow) so toImage stays reliable and
           // every theme — light, dark, AMOLED, system — reveals real UI.
           Positioned.fill(
@@ -516,11 +518,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        const HisabLogoLoader(size: 20),
                         const SizedBox(width: ThemeConfig.spacingM),
                         Text(
                           'loading'.tr(),

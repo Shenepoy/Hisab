@@ -59,13 +59,15 @@ Future<void> runThemeSchemeMigration(SettingsProviders settings) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('theme_scheme_migrated') == true) return;
-    final themeColor =
-        settings.controller.get(themeColorSettingDef) as int? ?? 0xFF2E7D32;
-    final scheme = themeSchemeFromLegacyColor(themeColor);
-    settings.controller.set(themeSchemeSettingDef, scheme);
-    Log.info(
-      'Setting changed: ${themeSchemeSettingDef.key}=$scheme (migration)',
-    );
+    if (!settings.controller.hasValue(themeSchemeSettingDef) &&
+        settings.controller.hasValue(themeColorSettingDef)) {
+      final themeColor = settings.controller.get(themeColorSettingDef);
+      final scheme = themeSchemeFromLegacyColor(themeColor);
+      if (!await settings.controller.set(themeSchemeSettingDef, scheme)) return;
+      Log.info(
+        'Setting changed: ${themeSchemeSettingDef.key}=$scheme (migration)',
+      );
+    }
     await prefs.setBool('theme_scheme_migrated', true);
   } catch (e, stackTrace) {
     Log.warning(
@@ -219,7 +221,7 @@ String themeScheme(Ref ref) {
     return ref.watch(settings.provider(themeSchemeSettingDef));
   } catch (e, stackTrace) {
     Log.warning(
-      'themeScheme read failed, defaulting to green',
+      'themeScheme read failed, defaulting to $defaultThemeSchemeId',
       error: e,
       stackTrace: stackTrace,
     );

@@ -1,7 +1,7 @@
 name: hisab
 description: "Group expense splitting and settle-up app."
 publish_to: 'none'
-version: 26.12.13+136
+version: 26.12.14+137
 
 environment:
   sdk: ^3.14.0
@@ -105,13 +105,34 @@ flutter_launcher_icons:
   remove_alpha_ios: true  # App Store rejects icons with alpha
   web:
     generate: true
-  image_path: "assets/Hisab.png"
-  adaptive_icon_background: "#FFFFFF"
+  image_path: "assets/brand/launcher.png"
+  adaptive_icon_background: "#F8F1DF"
   adaptive_icon_foreground: "assets/Hisab.png"
+  adaptive_icon_foreground_inset: 20
+  adaptive_icon_monochrome: "assets/brand/monochrome.png"
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Cairo-Regular.ttf
+        - asset: assets/fonts/Cairo-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700
+    - family: SaudiRiyal
+      fonts:
+        - asset: assets/fonts/SaudiRiyal-Regular.ttf
+        - asset: assets/fonts/SaudiRiyal-Bold.ttf
+          weight: 700
   assets:
+    - assets/fonts/Cairo-OFL.txt
+    - assets/fonts/SaudiRiyal-OFL.txt
     - assets/Hisab.png
     - assets/translations/
     - assets/images/parallax/

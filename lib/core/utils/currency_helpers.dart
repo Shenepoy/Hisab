@@ -9,7 +9,28 @@ import '../widgets/currency_picker_list.dart';
 class CurrencyHelpers {
   CurrencyHelpers._();
 
-  static final _service = CurrencyService();
+  /// Unicode 17 Saudi riyal sign, drawn by the bundled SaudiRiyal font.
+  static const saudiRiyalSymbol = '\u20C1';
+
+  static final _service = _currencyService();
+
+  static CurrencyService _currencyService() {
+    final service = CurrencyService();
+    // currency_picker still ships the older rial ligature. Replacing it here
+    // keeps amounts, labels and the picker consistent.
+    final currencies = service.getAll();
+    final index = currencies.indexWhere((currency) => currency.code == 'SAR');
+    if (index != -1) {
+      currencies[index] = Currency.from(
+        json: {
+          ...currencies[index].toJson(),
+          'symbol': saudiRiyalSymbol,
+          'symbol_on_left': true,
+        },
+      );
+    }
+    return service;
+  }
 
   /// Default currencies pinned at the top of the picker.
   static const defaultFavoriteCurrencies = ['SAR', 'JPY', 'CNY', 'EUR', 'USD'];

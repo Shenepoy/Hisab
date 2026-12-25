@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -18,7 +19,6 @@ import '../../../core/layout/responsive_sheet.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../providers/groups_provider.dart';
 import '../providers/group_member_provider.dart';
-import '../widgets/expense_summary_card.dart';
 import '../widgets/personal_budget_summary.dart';
 import '../widgets/group_section_header.dart';
 import '../../../core/repository/repository_providers.dart';
@@ -29,13 +29,12 @@ import '../../../core/navigation/route_paths.dart';
 import '../../../core/navigation/route_transition_ready.dart';
 import '../../../core/widgets/missing_route_page.dart';
 import '../../../core/theme/theme_config.dart';
-import '../../../core/utils/currency_formatter.dart';
 import '../../../core/services/settle_up_service.dart';
 import '../../../core/services/household_service.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/expense_totals.dart';
 import '../../../core/utils/form_validators.dart';
 import '../../../core/utils/user_text.dart';
-import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/app_fab.dart';
 import '../../../core/widgets/async_value_builder.dart';
 import '../../../core/widgets/error_content.dart';
@@ -54,6 +53,7 @@ import '../../balance/widgets/balance_list.dart';
 import '../../../domain/domain.dart';
 import '../../../domain/local_self.dart';
 import '../utils/group_icon_utils.dart';
+import '../widgets/summary_metrics.dart';
 
 const double _kTabFabBottomClearance = 96.0;
 
@@ -131,9 +131,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
                 ref.invalidate(futureGroupProvider(widget.groupId));
               });
             });
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
+            return const Scaffold(body: Center(child: HisabLogoLoader()));
           }
           return const MissingRoutePage(
             titleKey: 'group_not_found',
@@ -143,7 +141,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
         return _GroupDetailContent(group: group, initialTab: widget.initialTab);
       },
       loading: (context) =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+          const Scaffold(body: Center(child: HisabLogoLoader())),
     );
   }
 }
@@ -357,10 +355,14 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
           !canAddExpense) {
         return null;
       }
-      return AppFab(
-        icon: Icons.add,
-        label: 'add_expense'.tr(),
-        tooltip: 'add_expense'.tr(),
+      return FloatingActionButton.extended(
+        key: const Key('group_add_expense_fab'),
+        icon: const Icon(Icons.add),
+        label: Text('add_expense'.tr()),
+        shape: const StadiumBorder(),
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        elevation: 2,
         onPressed: () =>
             context.push(RoutePaths.groupExpenseAdd(widget.group.id)),
       );
@@ -430,16 +432,20 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
               ),
               title: _buildAppBarTitle(context),
               actions: [
-                IconButton(
-                  icon: const Icon(Icons.analytics_outlined),
-                  tooltip: 'analytics'.tr(),
-                  onPressed: () =>
-                      context.push(RoutePaths.groupAnalytics(widget.group.id)),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.settings),
-                  onPressed: () =>
-                      context.push(RoutePaths.groupSettings(widget.group.id)),
+                PopupMenuButton<String>(
+                  key: const Key('group_detail_menu'),
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: context.push,
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: RoutePaths.groupAnalytics(widget.group.id),
+                      child: Text('analytics'.tr()),
+                    ),
+                    PopupMenuItem(
+                      value: RoutePaths.groupSettings(widget.group.id),
+                      child: Text('settings'.tr()),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1010,7 +1016,8 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 : today;
 
             final currencyCode = group.currencyCode;
-            final dateFormat = DateFormat('MMMM d, yyyy');
+            String dateLabel(DateTime date) =>
+                context.formatDate(date, DateFormat.yMMMMd);
             final theme = Theme.of(context);
             final hasActiveListFilters =
                 _tagFilter != null ||
@@ -1031,10 +1038,18 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                   : resolved;
             }
 
+            String categoryLabel(String? tag) {
+              if (tag == null || tag.trim().isEmpty) return 'no_category'.tr();
+              final resolved = resolveTagLabel(tag, customTags);
+              return resolved.startsWith('category_')
+                  ? resolved.tr()
+                  : resolved;
+            }
+
             String dateChipLabel() {
               final filter = _dateRangeFilter;
               if (filter == null) return 'expenses_all_dates'.tr();
-              return formatExpenseDateRangeLabel(filter);
+              return formatExpenseDateRangeLabel(context, filter);
             }
 
             // Flatten: [summary?] [tools] [empty?] + dates/expenses.
@@ -1074,6 +1089,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                           ? Icons.label_off_outlined
                           : iconForExpenseTag(_tagFilter, customTags)),
                 label: categoryChipLabel(),
+                compact: _tagFilter == null,
                 active: _tagFilter != null,
                 selected: _tagFilter ?? '',
                 options: [
@@ -1116,21 +1132,32 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               final iconColor = active
                   ? cs.onPrimaryContainer
                   : cs.onSurfaceVariant;
+              Future<void> pickRange() async {
+                final result = await showExpenseDateRangeSheet(
+                  context,
+                  initial: _dateRangeFilter,
+                  firstDate: earliestDate,
+                  lastDate: pickerLastDate,
+                );
+                if (!mounted || result == null) return;
+                setState(() => _dateRangeFilter = result.range);
+              }
+
+              // The label only matters once a range is chosen.
+              if (!active) {
+                return IconButton(
+                  tooltip: dateChipLabel(),
+                  icon: const Icon(Icons.calendar_today_rounded),
+                  color: cs.onSurface,
+                  onPressed: pickRange,
+                );
+              }
               return Material(
                 color: bg,
                 borderRadius: BorderRadius.circular(22),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(22),
-                  onTap: () async {
-                    final result = await showExpenseDateRangeSheet(
-                      context,
-                      initial: _dateRangeFilter,
-                      firstDate: earliestDate,
-                      lastDate: pickerLastDate,
-                    );
-                    if (!mounted || result == null) return;
-                    setState(() => _dateRangeFilter = result.range);
-                  },
+                  onTap: pickRange,
                   child: Container(
                     padding: const EdgeInsetsDirectional.only(
                       start: 14,
@@ -1254,6 +1281,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 spacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (!_searchExpanded) searchIconButton(),
+                  dateFilterChip(),
+                  if (includeCategory) categoryFilterChip(),
                   if (hasSelectable && !selecting)
                     IconButton(
                       key: const ValueKey('bulk_expense_start'),
@@ -1262,15 +1292,6 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                       onPressed: () =>
                           setState(() => _selectingExpenses = true),
                     ),
-                  if (!_searchExpanded) ...[
-                    searchIconButton(),
-                    const SizedBox(width: 8),
-                  ],
-                  dateFilterChip(),
-                  if (includeCategory) ...[
-                    const SizedBox(width: 8),
-                    categoryFilterChip(),
-                  ],
                 ],
               );
             }
@@ -1318,8 +1339,11 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                             expandSearchSlot(),
                             if (item.firstDate != null)
                               _DateHeaderWithTools(
-                                dateLabel: dateFormat.format(item.firstDate!),
+                                dateLabel: dateLabel(item.firstDate!),
                                 tools: chips,
+                                compact:
+                                    _tagFilter == null &&
+                                    _dateRangeFilter == null,
                               )
                             else
                               Align(
@@ -1346,84 +1370,33 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        child: group.isPersonal
-                            ? ExpenseSummaryCard(
-                                label: 'my_expenses'.tr(),
-                                value:
-                                    '${CurrencyFormatter.formatCompactCents(item.totalCents)} $currencyCode',
-                                valueWidget: AmountWithSecondaryDisplay(
-                                  amountCents: item.totalCents,
-                                  groupCurrencyCode: currencyCode,
-                                  softWrap: false,
-                                  maxLines: 1,
-                                ),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (item.knowsSelf) ...[
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: ExpenseSummaryCard(
-                                            label: 'your_share'.tr(),
-                                            value:
-                                                '${CurrencyFormatter.formatCompactCents(item.myShareCents)} $currencyCode',
-                                            valueWidget:
-                                                AmountWithSecondaryDisplay(
-                                                  amountCents:
-                                                      item.myShareCents,
-                                                  groupCurrencyCode:
-                                                      currencyCode,
-                                                  showSecondary: false,
-                                                  softWrap: false,
-                                                  maxLines: 1,
-                                                ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: ExpenseSummaryCard(
-                                            label: 'you_paid'.tr(),
-                                            value:
-                                                '${CurrencyFormatter.formatCompactCents(item.youPaidCents)} $currencyCode',
-                                            valueWidget:
-                                                AmountWithSecondaryDisplay(
-                                                  amountCents:
-                                                      item.youPaidCents,
-                                                  groupCurrencyCode:
-                                                      currencyCode,
-                                                  showSecondary: false,
-                                                  softWrap: false,
-                                                  maxLines: 1,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
-                                  ExpenseSummaryCard(
-                                    label: 'total_expenses'.tr(),
-                                    value:
-                                        '${CurrencyFormatter.formatCompactCents(item.totalCents)} $currencyCode',
-                                    valueWidget: AmountWithSecondaryDisplay(
-                                      amountCents: item.totalCents,
-                                      groupCurrencyCode: currencyCode,
-                                      showSecondary: false,
-                                      softWrap: false,
-                                      maxLines: 1,
-                                    ),
-                                  ),
-                                ],
+                        child: SummaryMetrics(
+                          currencyCode: currencyCode,
+                          metrics: [
+                            if (item.knowsSelf) ...[
+                              (
+                                labelKey: 'your_share',
+                                amountCents: item.myShareCents,
+                                color: theme.colorScheme.primary,
                               ),
+                              (
+                                labelKey: 'you_paid',
+                                amountCents: item.youPaidCents,
+                                color: null,
+                              ),
+                            ],
+                            (
+                              labelKey: 'total_expenses',
+                              amountCents: item.totalCents,
+                              color: null,
+                            ),
+                          ],
+                        ),
                       );
                     case _ExpenseListDateHeaderItem():
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                        child: GroupSectionHeader(
-                          label: dateFormat.format(item.date),
-                        ),
+                        child: GroupSectionHeader(label: dateLabel(item.date)),
                       );
                     case _ExpenseListExpenseItem():
                       final expense = item.expense;
@@ -1455,8 +1428,12 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                                       : Icons.check_box_outline_blank),
                             customTags: customTags,
                             showPaidBy: !group.isPersonal,
+                            // Nobody else pays in a personal list, so the
+                            // category is the useful second line.
+                            detailLine: group.isPersonal
+                                ? categoryLabel(expense.tag)
+                                : null,
                             groupCurrencyCode: group.currencyCode,
-                            showDisclosure: !selecting,
                             onTap: () {
                               if (selecting) {
                                 if (selectable) {
@@ -1519,11 +1496,11 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               ),
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
           error: (e, st) => _ExpensesTab._buildError(ref, groupId, e),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
       error: (e, st) => _ExpensesTab._buildError(ref, groupId, e),
     );
   }
@@ -1752,7 +1729,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
               ),
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
           error: (e, st) {
             return Center(
               child: ErrorContentWidget(
@@ -1766,7 +1743,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           },
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
       error: (e, st) {
         return Center(
           child: ErrorContentWidget(
@@ -2874,15 +2851,24 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
 /// Keeps [tools] on the same row as the date when they fit; otherwise places
 /// tools on a row above the date.
 class _DateHeaderWithTools extends StatelessWidget {
-  const _DateHeaderWithTools({required this.dateLabel, required this.tools});
+  const _DateHeaderWithTools({
+    required this.dateLabel,
+    required this.tools,
+    this.compact = false,
+  });
 
   final String dateLabel;
   final Widget tools;
 
+  /// True when [tools] are icons only, which fit beside the date on a phone.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      if (constraints.maxWidth < 520) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final needed = compact ? 340 * scale : 520;
+      if (constraints.maxWidth < needed) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2895,7 +2881,7 @@ class _DateHeaderWithTools extends StatelessWidget {
       return GroupSectionHeader(
         label: dateLabel,
         trailing: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: constraints.maxWidth - 100),
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth - 110),
           child: tools,
         ),
       );

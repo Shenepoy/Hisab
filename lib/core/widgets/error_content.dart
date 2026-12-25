@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../utils/error_report_helper.dart';
@@ -7,7 +8,7 @@ import 'toast.dart';
 /// Shared loading content for async/loading states.
 /// Use for consistent loading UI (e.g. with [AsyncValueBuilder]).
 // ignore: constant_identifier_names
-const LoadingContent = Center(child: CircularProgressIndicator());
+const LoadingContent = Center(child: HisabLogoLoader());
 
 /// Shared error content for async/error states. Shows icon, optional title,
 /// message, optional retry button, and Share/Report issue actions.

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -345,6 +346,10 @@ class _ReceiptCameraViewerState extends State<ReceiptCameraViewer>
     );
   }
 
+  Widget get _cameraLoader => widget.scanAfter
+      ? HisabLogoLoader.receipt(semanticsLabel: 'loading'.tr())
+      : const HisabLogoLoader();
+
   Widget _buildBody(ThemeData theme, ColorScheme cs) {
     return AnimatedSwitcher(
       duration: _motion,
@@ -370,9 +375,7 @@ class _ReceiptCameraViewerState extends State<ReceiptCameraViewer>
       child: KeyedSubtree(
         key: ValueKey(_controller.status),
         child: switch (_controller.status) {
-          ReceiptCameraStatus.loading => const Center(
-            child: CircularProgressIndicator(color: Colors.white),
-          ),
+          ReceiptCameraStatus.loading => Center(child: _cameraLoader),
           ReceiptCameraStatus.permissionDenied => _PermissionState(
             onOpenSettings: _controller.openSettings,
             onClose: _requestClose,
@@ -411,9 +414,9 @@ class _ReceiptCameraViewerState extends State<ReceiptCameraViewer>
         mirror: _controller.lensDirection == CameraLensDirection.front,
       );
     } else {
-      livePreview = const ColoredBox(
+      livePreview = ColoredBox(
         color: Colors.black,
-        child: Center(child: CircularProgressIndicator(color: Colors.white)),
+        child: Center(child: _cameraLoader),
       );
     }
 
@@ -1893,13 +1896,7 @@ class _XFileImageState extends State<_XFileImage> {
           return SizedBox(
             width: widget.width,
             height: widget.height,
-            child: const Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
+            child: const Center(child: HisabLogoLoader(size: 20)),
           );
         }
         return Image.memory(

@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:easy_localization/easy_localization.dart';
 import '../../../core/navigation/route_paths.dart';
 import '../../../core/platform/ui_perf.dart';
 import '../../../core/theme/accent_style.dart';
+import '../../../core/theme/blood_orange_theme.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/error_content.dart';
 import '../../../core/widgets/participant_avatar.dart';
@@ -16,6 +18,7 @@ import '../../groups/providers/group_member_provider.dart';
 import '../../groups/widgets/group_section_header.dart';
 import '../../groups/widgets/settlement_method_picker.dart';
 import '../providers/balance_provider.dart';
+import 'personal_balance_label.dart';
 import 'record_settlement_sheet.dart';
 
 /// Cap for the sticky settle-up preview so balance content stays readable.
@@ -163,7 +166,7 @@ class BalanceList extends ConsumerWidget {
           onUnfreeze: () => context.push(RoutePaths.groupSettings(groupId)),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
       error: (e, st) {
         return Center(
           child: ErrorContentWidget(
@@ -385,6 +388,7 @@ class _BalanceListBodyState extends State<_BalanceListBody> {
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: _YourBalanceHero(
+            hasOpenPayments: mySettlements.isNotEmpty,
             balanceCents: widget.myBalance!.balanceCents,
             currencyCode: widget.currencyCode,
           ),
@@ -685,7 +689,7 @@ class _SettlementBottomOverlay extends ConsumerWidget {
                             label: 'you_owe'.tr(),
                             amountCents: oweCents,
                             currencyCode: currencyCode,
-                            color: colorScheme.error,
+                            color: BalanceColors.of(theme).outgoing,
                           ),
                         if (oweCents > 0 && owedCents > 0)
                           const SizedBox(width: 8),
@@ -694,7 +698,7 @@ class _SettlementBottomOverlay extends ConsumerWidget {
                             label: 'you_are_owed'.tr(),
                             amountCents: owedCents,
                             currencyCode: currencyCode,
-                            color: colorScheme.primary,
+                            color: BalanceColors.of(theme).incoming,
                           ),
                         const SizedBox(width: 4),
                         Icon(
@@ -796,7 +800,8 @@ class _OverlaySettlementRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final accent = iPay ? colorScheme.error : colorScheme.primary;
+    final money = BalanceColors.of(theme);
+    final accent = iPay ? money.outgoing : money.incoming;
     final action = iPay ? 'settle_pay'.tr() : 'settle_receive'.tr();
     final canTap = !hasFrozen && !readOnlyMode && canRecord;
 
@@ -903,7 +908,9 @@ class _OverlayTotalChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: theme.extension<BalanceColors>() == null
+            ? color.withValues(alpha: 0.12)
+            : theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -934,9 +941,11 @@ class _OverlayTotalChip extends StatelessWidget {
 
 class _YourBalanceHero extends StatelessWidget {
   final int balanceCents;
+  final bool hasOpenPayments;
   final String currencyCode;
 
   const _YourBalanceHero({
+    required this.hasOpenPayments,
     required this.balanceCents,
     required this.currencyCode,
   });
@@ -947,11 +956,7 @@ class _YourBalanceHero extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isEven = balanceCents == 0;
     final isPositive = balanceCents > 0;
-    final accent = isEven
-        ? colorScheme.primary
-        : isPositive
-        ? colorScheme.primary
-        : colorScheme.error;
+    final accent = BalanceColors.of(theme).personalNet(balanceCents);
     final label = isEven
         ? 'you_are_even'.tr()
         : isPositive
@@ -970,7 +975,7 @@ class _YourBalanceHero extends StatelessWidget {
       decoration: AccentSurfaces.panel(
         colorScheme,
         subtle: context.subtleAccents,
-        accentContainer: isEven
+        accentContainer: theme.extension<BalanceColors>() != null || isEven
             ? null
             : isPositive
             ? colorScheme.primaryContainer
@@ -980,13 +985,21 @@ class _YourBalanceHero extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: accent,
-              ),
-            ),
+            child: theme.extension<BalanceColors>() != null
+                ? PersonalBalanceLabel(
+                    cents: balanceCents,
+                    hasOpenPayments: hasOpenPayments,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : Text(
+                    label,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
           ),
           if (!isEven)
             AmountWithSecondaryDisplay(
@@ -1016,7 +1029,7 @@ class _YourFamilyBalanceCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isPositive = balanceCents >= 0;
-    final accent = isPositive ? colors.primary : colors.error;
+    final accent = BalanceColors.of(theme).memberNet(balanceCents);
     return Container(
       width: double.infinity,
       padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
@@ -1199,7 +1212,7 @@ class _BalancePersonCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isPositive = balanceCents >= 0;
-    final color = isPositive ? colorScheme.primary : colorScheme.error;
+    final color = BalanceColors.of(theme).memberNet(balanceCents);
     final status = isPositive ? 'balance_is_owed'.tr() : 'balance_owes'.tr();
     final amountStyle =
         theme.textTheme.titleMedium?.copyWith(
@@ -1303,7 +1316,7 @@ class _HouseholdBalanceCard extends StatelessWidget {
           groupCurrencyCode: currencyCode,
           primaryStyle: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            color: rootBalance >= 0 ? colorScheme.primary : colorScheme.error,
+            color: BalanceColors.of(theme).memberNet(rootBalance),
           ),
           isNegative: rootBalance < 0,
           showSecondary: false,
@@ -1344,9 +1357,8 @@ class _HouseholdBalanceCard extends StatelessWidget {
                           groupCurrencyCode: currencyCode,
                           primaryStyle: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: balance.balanceCents >= 0
-                                ? colorScheme.primary
-                                : colorScheme.error,
+                            color: BalanceColors.of(theme)
+                                .memberNet(balance.balanceCents),
                           ),
                           isNegative: balance.balanceCents < 0,
                           showSecondary: false,
@@ -1540,6 +1552,7 @@ class _SettleUpSectionState extends ConsumerState<_SettleUpSection> {
                 fromAvatarId: widget.avatarOf[s.fromParticipantId],
                 toAvatarId: widget.avatarOf[s.toParticipantId],
                 settlement: s,
+                viewerId: widget.myParticipantId,
                 participants: widget.participants,
                 householdEnabled: widget.householdEnabled,
                 canRecord: canRecord,
@@ -1597,6 +1610,7 @@ class _SettlementCard extends StatelessWidget {
   final String? fromAvatarId;
   final String? toAvatarId;
   final SettlementTransaction settlement;
+  final String? viewerId;
   final List<Participant> participants;
   final bool householdEnabled;
   final bool canRecord;
@@ -1610,6 +1624,7 @@ class _SettlementCard extends StatelessWidget {
     this.fromAvatarId,
     this.toAvatarId,
     required this.settlement,
+    required this.viewerId,
     required this.participants,
     required this.householdEnabled,
     required this.canRecord,
@@ -1623,6 +1638,11 @@ class _SettlementCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final s = settlement;
+    final amountColor = theme.extension<BalanceColors>()?.transfer(
+      from: s.fromParticipantId,
+      to: s.toParticipantId,
+      viewer: viewerId,
+    );
     final canTap = !hasFrozen && !readOnlyMode && canRecord;
 
     final familyMembers = <String, List<Participant>>{};
@@ -1676,7 +1696,7 @@ class _SettlementCard extends StatelessWidget {
                 groupCurrencyCode: s.currencyCode,
                 primaryStyle: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: colorScheme.onSurface,
+                  color: amountColor ?? colorScheme.onSurface,
                 ),
                 showSecondary: false,
               ),

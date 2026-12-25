@@ -1,6 +1,8 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/utils/app_dates.dart';
+
 /// How [MonthGalleryCalendar] paints day selection.
 sealed class MonthGallerySelection {
   const MonthGallerySelection();
@@ -137,7 +139,7 @@ class _MonthGalleryCalendarState extends State<MonthGalleryCalendar> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final month = _months[_pageIndex.clamp(0, _months.length - 1)];
-    final monthLabel = DateFormat.yMMMM().format(month);
+    final monthLabel = context.formatDate(month, DateFormat.yMMMM);
     final canPrev = _pageIndex > 0;
     final canNext = _pageIndex < _months.length - 1;
 
@@ -175,7 +177,7 @@ class _MonthGalleryCalendarState extends State<MonthGalleryCalendar> {
               Expanded(
                 child: Center(
                   child: Text(
-                    DateFormat.E().format(DateTime(2024, 1, 1 + i)),
+                    context.formatDate(DateTime(2024, 1, 1 + i), DateFormat.E),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: cs.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

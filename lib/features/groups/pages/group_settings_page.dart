@@ -1,4 +1,5 @@
 import 'package:currency_picker/currency_picker.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
@@ -28,6 +29,7 @@ import '../../../core/services/settle_up_service.dart';
 import '../../../core/settings/providers/settings_framework_providers.dart';
 import '../../../core/theme/accent_style.dart';
 import '../../../core/theme/theme_config.dart';
+import '../../../core/utils/app_dates.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/form_validators.dart';
@@ -338,10 +340,8 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           },
         );
       },
-      loading: () => _settingsShell(
-        context,
-        body: const Center(child: CircularProgressIndicator()),
-      ),
+      loading: () =>
+          _settingsShell(context, body: const Center(child: HisabLogoLoader())),
       error: (e, st) {
         return _settingsShell(
           context,
@@ -477,7 +477,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
                 Text(
                   'created_on'.tr(
                     namedArgs: {
-                      'date': DateFormat.yMMMd().format(group.createdAt),
+                      'date': context.formatDate(
+                        group.createdAt,
+                        DateFormat.yMMMd,
+                      ),
                     },
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -867,7 +870,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           ],
         );
       },
-      loading: () => const CircularProgressIndicator(),
+      loading: () => const HisabLogoLoader(),
       error: (e, st) {
         Log.warning('Group settings load error', error: e, stackTrace: st);
         return ErrorContentWidget(
@@ -894,7 +897,10 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
         ? 'settlement_frozen_since'.tr().replaceAll(
             '{date}',
             group.settlementFreezeAt != null
-                ? DateFormat.yMMMd().format(group.settlementFreezeAt!)
+                ? context.formatDate(
+                    group.settlementFreezeAt!,
+                    DateFormat.yMMMd,
+                  )
                 : '',
           )
         : 'settlement_freeze_description'.tr();

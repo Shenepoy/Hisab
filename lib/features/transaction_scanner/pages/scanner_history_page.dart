@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,7 +53,7 @@ class _ScannerHistoryPageState extends ConsumerState<ScannerHistoryPage> {
             ),
             Expanded(
               child: logsAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: HisabLogoLoader()),
                 error: (e, _) => Center(child: Text('$e')),
                 data: (logs) {
                   if (logs.isEmpty) {
