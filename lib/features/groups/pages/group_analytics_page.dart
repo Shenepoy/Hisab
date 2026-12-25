@@ -233,7 +233,10 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
               data.totalAmountCents,
               currency,
             ),
-            mine: CurrencyFormatter.formatCents(data.myAmountCents, currency),
+            mine: switch (data.myAmountCents) {
+              final cents? => CurrencyFormatter.formatCents(cents, currency),
+              null => null,
+            },
             avgPerDay: CurrencyFormatter.formatCents(
               data.averagePerDayCents,
               currency,
@@ -650,13 +653,14 @@ class _KpiGrid extends StatelessWidget {
   });
 
   final String total;
-  final String mine;
+  final String? mine;
   final String avgPerDay;
   final String txCount;
   final bool isPersonal;
 
   @override
   Widget build(BuildContext context) {
+    final mine = this.mine;
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -668,12 +672,13 @@ class _KpiGrid extends StatelessWidget {
       childAspectRatio: 2.6,
       children: [
         _KpiCard(label: 'analytics_kpi_total'.tr(), value: total),
-        _KpiCard(
-          label: isPersonal
-              ? 'analytics_kpi_my_spend_personal'.tr()
-              : 'analytics_kpi_my_spend'.tr(),
-          value: mine,
-        ),
+        if (mine != null)
+          _KpiCard(
+            label: isPersonal
+                ? 'analytics_kpi_my_spend_personal'.tr()
+                : 'analytics_kpi_my_spend'.tr(),
+            value: mine,
+          ),
         _KpiCard(label: 'analytics_kpi_avg_day'.tr(), value: avgPerDay),
         _KpiCard(label: 'analytics_kpi_transactions'.tr(), value: txCount),
       ],

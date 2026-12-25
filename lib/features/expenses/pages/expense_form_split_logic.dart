@@ -27,10 +27,6 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
     return count < 1 ? 1 : count;
   }
 
-  int _includedUnitCount(List<Participant> participants) => participants
-      .where((p) => _splitForm._includedInSplitIds.contains(p.id))
-      .fold<int>(0, (sum, p) => sum + _unitCount(p));
-
   String _formatCentsAsAmount(int cents) => (cents / 100).toStringAsFixed(2);
 
   /// Format a household row's per-person amount.  A row with multiple units
@@ -211,27 +207,24 @@ mixin _ExpenseFormSplitLogicMixin on ConsumerState<ExpenseFormPage> {
         .where((p) => _splitForm._includedInSplitIds.contains(p.id))
         .toList();
     if (included.isEmpty) return;
-    final n = _includedUnitCount(participants);
     if (_splitForm._splitType == SplitType.parts) {
       for (final p in included) {
         _customSplitValues.putIfAbsent(p.id, () => '1');
       }
     } else if (_splitForm._splitType == SplitType.amounts) {
+      final units = [for (final p in included) _unitCount(p)];
+      final rowCents = splitCentsByUnits(amountCents, units);
       for (var i = 0; i < included.length; i++) {
-        final p = included[i];
-        final units = _unitCount(p);
-        final rowCents = n > 0 ? (amountCents * units / n).round() : 0;
         _customSplitValues.putIfAbsent(
-          p.id,
-          () => _formatPerPersonAmount(rowCents, units),
+          included[i].id,
+          () => _formatPerPersonAmount(rowCents[i], units[i]),
         );
       }
       // Sync amounts to equal split when total changes, until user touches a field.
-      if (amountCents > 0 && n > 0 && !_amountsFieldsTouched) {
-        for (final p in included) {
-          final units = _unitCount(p);
-          final rowCents = n > 0 ? (amountCents * units / n).round() : 0;
-          final s = _formatPerPersonAmount(rowCents, units);
+      if (amountCents > 0 && !_amountsFieldsTouched) {
+        for (var i = 0; i < included.length; i++) {
+          final p = included[i];
+          final s = _formatPerPersonAmount(rowCents[i], units[i]);
           _customSplitValues[p.id] = s;
           _splitEditControllers[p.id]?.dispose();
           _splitEditControllers.remove(p.id);

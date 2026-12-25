@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -354,6 +355,32 @@ bool isResponsiveSheetVisible() {
   return find.byKey(const ValueKey('safaeh_panel')).evaluate().isNotEmpty;
 }
 
+/// Closes the on-screen keyboard. Text entered by a test bypasses the platform
+/// input connection, so a real keyboard can stay open and hide the shell's
+/// bottom navigation.
+Future<void> hideKeyboard(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  await waitForCondition(
+    tester,
+    condition: () => tester.view.viewInsets.bottom == 0,
+    reason: 'Keyboard did not close',
+  );
+}
+
+/// Closes the "How settling works" sheet, which opens by itself the first time
+/// the balance view is built. Does nothing when it does not appear.
+Future<void> dismissSettleExplainer(WidgetTester tester) async {
+  final gotIt = find.widgetWithText(FilledButton, 'Got it');
+  final end = DateTime.now().add(const Duration(seconds: 3));
+  while (gotIt.evaluate().isEmpty) {
+    if (DateTime.now().isAfter(end)) return;
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+  await tapAndSettle(tester, gotIt.first);
+  await waitForResponsiveSheetClosed(tester);
+}
+
 /// Waits until the adaptive sheet/dialog is gone (or [timeout] elapses).
 Future<void> waitForResponsiveSheetClosed(
   WidgetTester tester, {
@@ -373,9 +400,9 @@ Future<void> stage(String name, Future<void> Function() body) async {
   try {
     await body();
     recordStage(name, 'PASSED');
-  } catch (e) {
+  } catch (e, st) {
     recordStage(name, 'FAILED: $e');
-    throw TestFailure('FAILED at stage "$name": $e');
+    Error.throwWithStackTrace(TestFailure('FAILED at stage "$name": $e'), st);
   }
 }
 
