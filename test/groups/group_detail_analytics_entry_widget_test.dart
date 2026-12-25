@@ -563,13 +563,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(_metricAmount(tester, 'budget_spent'), isNotNull);
+      expect(_metricAmount(tester, 'personal_budget_spent'), isNotNull);
       expect(
-        _metricAmount(tester, over ? 'budget_over' : 'budget_remaining'),
+        _metricAmount(
+          tester,
+          over ? 'personal_budget_over' : 'personal_budget_remaining',
+        ),
         remaining,
       );
       expect(
-        _metricAmount(tester, over ? 'budget_remaining' : 'budget_over'),
+        _metricAmount(
+          tester,
+          over ? 'personal_budget_remaining' : 'personal_budget_over',
+        ),
         isNull,
       );
       expect(_metricAmount(tester, 'my_budget') != null, budget != null);

@@ -52,11 +52,17 @@ class PersonalBudgetSummary extends ConsumerWidget {
             metrics: [
               if (budget != null)
                 (
-                  labelKey: over ? 'budget_over' : 'budget_remaining',
+                  labelKey: over
+                      ? 'personal_budget_over'
+                      : 'personal_budget_remaining',
                   amountCents: (budget - spent).abs(),
                   color: over ? colors.error : colors.primary,
                 ),
-              (labelKey: 'budget_spent', amountCents: spent, color: null),
+              (
+                labelKey: 'personal_budget_spent',
+                amountCents: spent,
+                color: null,
+              ),
               if (budget != null)
                 (labelKey: 'my_budget', amountCents: budget, color: null),
             ],
