@@ -8,6 +8,7 @@ import 'package:hisab/core/services/household_service.dart';
 import 'package:hisab/features/expenses/widgets/expense_detail_body.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
   final now = DateTime(2025, 1, 15);
@@ -17,7 +18,8 @@ void main() {
   late List<Participant> testParticipants;
   late Group testGroup;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting();
     EasyLocalization.logger.enableBuildModes = [];
   });
 

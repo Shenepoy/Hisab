@@ -35,6 +35,7 @@ import '../../../core/services/settle_up_service.dart';
 import '../../../core/services/household_service.dart';
 import '../../../core/utils/expense_totals.dart';
 import '../../../core/utils/form_validators.dart';
+import '../../../core/utils/numeric_input.dart';
 import '../../../core/utils/user_text.dart';
 import '../../../core/widgets/amount_with_secondary_display.dart';
 import '../../../core/widgets/app_fab.dart';
@@ -356,10 +357,14 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
           !canAddExpense) {
         return null;
       }
-      return AppFab(
-        icon: Icons.add,
-        label: 'add_expense'.tr(),
-        tooltip: 'add_expense'.tr(),
+      return FloatingActionButton.extended(
+        key: const Key('group_add_expense_fab'),
+        icon: const Icon(Icons.add),
+        label: Text('add_expense'.tr()),
+        shape: const StadiumBorder(),
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        elevation: 2,
         onPressed: () =>
             context.push(RoutePaths.groupExpenseAdd(widget.group.id)),
       );
@@ -429,16 +434,20 @@ class _GroupDetailContentState extends ConsumerState<_GroupDetailContent>
               ),
               title: _buildAppBarTitle(context),
               actions: [
-                IconButton(
-                  icon: const Icon(Icons.analytics_outlined),
-                  tooltip: 'analytics'.tr(),
-                  onPressed: () =>
-                      context.push(RoutePaths.groupAnalytics(widget.group.id)),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.settings),
-                  onPressed: () =>
-                      context.push(RoutePaths.groupSettings(widget.group.id)),
+                PopupMenuButton<String>(
+                  key: const Key('group_detail_menu'),
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: context.push,
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: RoutePaths.groupAnalytics(widget.group.id),
+                      child: Text('analytics'.tr()),
+                    ),
+                    PopupMenuItem(
+                      value: RoutePaths.groupSettings(widget.group.id),
+                      child: Text('settings'.tr()),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1009,7 +1018,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 : today;
 
             final currencyCode = group.currencyCode;
-            final dateFormat = DateFormat('MMMM d, yyyy');
+            final dateFormat = DateFormat.yMMMMd(context.locale.toString());
+            String dateLabel(DateTime date) =>
+                toWesternDigits(dateFormat.format(date));
             final theme = Theme.of(context);
             final hasActiveListFilters =
                 _tagFilter != null ||
@@ -1025,6 +1036,14 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 return 'analytics_untagged'.tr();
               }
               final resolved = resolveTagLabel(filter, customTags);
+              return resolved.startsWith('category_')
+                  ? resolved.tr()
+                  : resolved;
+            }
+
+            String categoryLabel(String? tag) {
+              if (tag == null || tag.trim().isEmpty) return 'no_category'.tr();
+              final resolved = resolveTagLabel(tag, customTags);
               return resolved.startsWith('category_')
                   ? resolved.tr()
                   : resolved;
@@ -1073,6 +1092,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                           ? Icons.label_off_outlined
                           : iconForExpenseTag(_tagFilter, customTags)),
                 label: categoryChipLabel(),
+                compact: _tagFilter == null,
                 active: _tagFilter != null,
                 selected: _tagFilter ?? '',
                 options: [
@@ -1115,21 +1135,32 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               final iconColor = active
                   ? cs.onPrimaryContainer
                   : cs.onSurfaceVariant;
+              Future<void> pickRange() async {
+                final result = await showExpenseDateRangeSheet(
+                  context,
+                  initial: _dateRangeFilter,
+                  firstDate: earliestDate,
+                  lastDate: pickerLastDate,
+                );
+                if (!mounted || result == null) return;
+                setState(() => _dateRangeFilter = result.range);
+              }
+
+              // The label only matters once a range is chosen.
+              if (!active) {
+                return IconButton(
+                  tooltip: dateChipLabel(),
+                  icon: const Icon(Icons.calendar_today_rounded),
+                  color: cs.onSurface,
+                  onPressed: pickRange,
+                );
+              }
               return Material(
                 color: bg,
                 borderRadius: BorderRadius.circular(22),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(22),
-                  onTap: () async {
-                    final result = await showExpenseDateRangeSheet(
-                      context,
-                      initial: _dateRangeFilter,
-                      firstDate: earliestDate,
-                      lastDate: pickerLastDate,
-                    );
-                    if (!mounted || result == null) return;
-                    setState(() => _dateRangeFilter = result.range);
-                  },
+                  onTap: pickRange,
                   child: Container(
                     padding: const EdgeInsetsDirectional.only(
                       start: 14,
@@ -1253,6 +1284,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 spacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (!_searchExpanded) searchIconButton(),
+                  dateFilterChip(),
+                  if (includeCategory) categoryFilterChip(),
                   if (hasSelectable && !selecting)
                     IconButton(
                       key: const ValueKey('bulk_expense_start'),
@@ -1261,15 +1295,6 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                       onPressed: () =>
                           setState(() => _selectingExpenses = true),
                     ),
-                  if (!_searchExpanded) ...[
-                    searchIconButton(),
-                    const SizedBox(width: 8),
-                  ],
-                  dateFilterChip(),
-                  if (includeCategory) ...[
-                    const SizedBox(width: 8),
-                    categoryFilterChip(),
-                  ],
                 ],
               );
             }
@@ -1317,8 +1342,11 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                             expandSearchSlot(),
                             if (item.firstDate != null)
                               _DateHeaderWithTools(
-                                dateLabel: dateFormat.format(item.firstDate!),
+                                dateLabel: dateLabel(item.firstDate!),
                                 tools: chips,
+                                compact:
+                                    _tagFilter == null &&
+                                    _dateRangeFilter == null,
                               )
                             else
                               Align(
@@ -1420,9 +1448,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                     case _ExpenseListDateHeaderItem():
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                        child: GroupSectionHeader(
-                          label: dateFormat.format(item.date),
-                        ),
+                        child: GroupSectionHeader(label: dateLabel(item.date)),
                       );
                     case _ExpenseListExpenseItem():
                       final expense = item.expense;
@@ -1454,8 +1480,12 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                                       : Icons.check_box_outline_blank),
                             customTags: customTags,
                             showPaidBy: !group.isPersonal,
+                            // Nobody else pays in a personal list, so the
+                            // category is the useful second line.
+                            detailLine: group.isPersonal
+                                ? categoryLabel(expense.tag)
+                                : null,
                             groupCurrencyCode: group.currencyCode,
-                            showDisclosure: !selecting,
                             onTap: () {
                               if (selecting) {
                                 if (selectable) {
@@ -2873,15 +2903,24 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
 /// Keeps [tools] on the same row as the date when they fit; otherwise places
 /// tools on a row above the date.
 class _DateHeaderWithTools extends StatelessWidget {
-  const _DateHeaderWithTools({required this.dateLabel, required this.tools});
+  const _DateHeaderWithTools({
+    required this.dateLabel,
+    required this.tools,
+    this.compact = false,
+  });
 
   final String dateLabel;
   final Widget tools;
 
+  /// True when [tools] are icons only, which fit beside the date on a phone.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      if (constraints.maxWidth < 520) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final needed = compact ? 340 * scale : 520;
+      if (constraints.maxWidth < needed) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2894,7 +2933,7 @@ class _DateHeaderWithTools extends StatelessWidget {
       return GroupSectionHeader(
         label: dateLabel,
         trailing: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: constraints.maxWidth - 100),
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth - 110),
           child: tools,
         ),
       );

@@ -137,7 +137,7 @@
   "decrease_part": "تقليل الحصة",
   "increase_part": "زيادة الحصة",
   "category": "الفئة",
-  "no_category": "بدون فئة",
+  "no_category": "بدون تصنيف",
   "tag_create_restricted": "ليست لديك صلاحية إنشاء فئات في هذه المجموعة",
   "tag_create_failed": "عذراً، لم تُنشأ الفئة",
   "tag_already_exists": "فئة باسم \"{name}\" موجودة بالفعل",

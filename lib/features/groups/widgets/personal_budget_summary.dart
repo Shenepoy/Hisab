@@ -5,10 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/expense_totals.dart';
-import '../../../core/widgets/amount_with_secondary_display.dart';
+import '../../../core/widgets/amount_text.dart';
 import '../../../domain/domain.dart';
 import '../providers/groups_provider.dart';
-import 'expense_summary_card.dart';
 
 /// What a personal list has spent and, when it has a budget, what is left.
 ///
@@ -44,37 +43,33 @@ class PersonalBudgetSummary extends ConsumerWidget {
     final over = budget != null && spent > budget;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (budget != null) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _card(
-                    context,
-                    over ? 'budget_over' : 'budget_remaining',
-                    (budget - spent).abs(),
-                    color: over ? colors.error : null,
-                  ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (budget != null)
+                _metric(
+                  context,
+                  over ? 'budget_over' : 'budget_remaining',
+                  (budget - spent).abs(),
+                  color: over ? colors.error : colors.primary,
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: _card(context, 'my_budget', budget)),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-          _card(context, 'budget_spent', spent),
+              _metric(context, 'budget_spent', spent),
+              if (budget != null) _metric(context, 'my_budget', budget),
+            ],
+          ),
           if (budget != null) ...[
             const SizedBox(height: 8),
             LinearProgressIndicator(
               value: (spent / budget).clamp(0.0, 1.0),
-              minHeight: 4,
+              minHeight: 2,
               borderRadius: BorderRadius.circular(2),
               color: over ? colors.error : colors.primary,
-              backgroundColor: colors.surfaceContainerHighest,
+              backgroundColor: colors.secondaryContainer,
               semanticsLabel: 'my_budget'.tr(),
             ),
           ],
@@ -83,24 +78,37 @@ class PersonalBudgetSummary extends ConsumerWidget {
     );
   }
 
-  Widget _card(
+  Widget _metric(
     BuildContext context,
     String labelKey,
     int amountCents, {
     Color? color,
   }) {
-    return ExpenseSummaryCard(
+    final text = Theme.of(context).textTheme;
+    return Expanded(
       key: ValueKey('personal_$labelKey'),
-      label: labelKey.tr(),
-      value: CurrencyFormatter.formatCents(amountCents, group.currencyCode),
-      valueWidget: AmountWithSecondaryDisplay(
-        amountCents: amountCents,
-        groupCurrencyCode: group.currencyCode,
-        primaryStyle: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(fontWeight: FontWeight.w600, color: color),
-        showSecondary: false,
-        softWrap: false,
-        maxLines: 1,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(labelKey.tr(), maxLines: 1, style: text.bodyMedium),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: AmountText(
+                CurrencyFormatter.formatCents(amountCents, group.currencyCode),
+                style: text.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

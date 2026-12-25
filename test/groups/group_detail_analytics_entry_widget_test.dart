@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:hisab/core/widgets/amount_text.dart';
 import 'package:hisab/core/widgets/anchored_dropdown_chip.dart';
 import 'package:hisab/domain/domain.dart';
 import 'package:hisab/features/groups/pages/group_analytics_page.dart';
@@ -13,11 +14,13 @@ import 'package:hisab/features/groups/providers/groups_provider.dart';
 import 'package:hisab/features/groups/widgets/expense_summary_card.dart';
 import 'package:hisab/features/groups/widgets/group_section_header.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import '../widget_test_helpers.dart';
 
 void main() {
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting();
     EasyLocalization.logger.enableBuildModes = [];
   });
 
@@ -86,8 +89,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.analytics_outlined), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.analytics_outlined));
+    await tester.tap(find.byKey(const Key('group_detail_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('analytics'.tr()));
     await tester.pumpAndSettle();
 
     expect(find.byType(GroupAnalyticsPage), findsOneWidget);
@@ -565,21 +569,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final cards = {
-        for (final card in tester.widgetList<ExpenseSummaryCard>(
-          find.byType(ExpenseSummaryCard),
-        ))
-          card.label: card.value,
-      };
-      expect(cards, contains('budget_spent'.tr()));
-      final left = over ? 'budget_over' : 'budget_remaining';
-      final other = over ? 'budget_remaining' : 'budget_over';
-      expect(cards, isNot(contains(other.tr())));
-      expect(
-        RegExp(r'\d[\d,.]*').stringMatch(cards[left.tr()] ?? ''),
-        remaining,
-      );
-      expect(cards.containsKey('my_budget'.tr()), budget != null);
+      String? amountOf(String key) {
+        final metric = find.byKey(ValueKey('personal_$key'));
+        if (metric.evaluate().isEmpty) return null;
+        final amount = tester.widget<AmountText>(
+          find.descendant(of: metric, matching: find.byType(AmountText)),
+        );
+        return RegExp(r'\d[\d,.]*').stringMatch(amount.data);
+      }
+
+      expect(amountOf('budget_spent'), isNotNull);
+      expect(amountOf(over ? 'budget_over' : 'budget_remaining'), remaining);
+      expect(amountOf(over ? 'budget_remaining' : 'budget_over'), isNull);
+      expect(amountOf('my_budget') != null, budget != null);
     });
   }
 }

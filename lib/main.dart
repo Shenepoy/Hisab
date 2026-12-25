@@ -24,6 +24,7 @@ import 'core/settings/initial_language.dart';
 import 'core/settings/providers/settings_framework_providers.dart';
 import 'core/settings/settings_definitions.dart';
 import 'core/startup/mobile_startup_splash.dart';
+import 'core/theme/app_fonts.dart';
 
 /// Web accessibility semantics are expensive on iOS Safari.
 /// Keep disabled by default and allow explicit opt-in per build.
@@ -66,6 +67,7 @@ void main() {
           );
         }
         EasyLocalization.logger.enableBuildModes = [];
+        registerFontLicenses();
 
         initImagePicker();
         final settingsProviders = await initializeHisabSettings();

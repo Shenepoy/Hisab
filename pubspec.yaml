@@ -113,7 +113,26 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Cairo-Regular.ttf
+        - asset: assets/fonts/Cairo-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700
+    - family: SaudiRiyal
+      fonts:
+        - asset: assets/fonts/SaudiRiyal-Regular.ttf
+        - asset: assets/fonts/SaudiRiyal-Bold.ttf
+          weight: 700
   assets:
+    - assets/fonts/Cairo-OFL.txt
+    - assets/fonts/SaudiRiyal-OFL.txt
     - assets/Hisab.png
     - assets/translations/
     - assets/images/parallax/

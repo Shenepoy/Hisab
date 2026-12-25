@@ -355,6 +355,17 @@ bool isResponsiveSheetVisible() {
   return find.byKey(const ValueKey('safaeh_panel')).evaluate().isNotEmpty;
 }
 
+/// Opens a group's or list's settings from the menu in its title bar.
+Future<void> openGroupSettings(WidgetTester tester) async {
+  final menu = find.byKey(const Key('group_detail_menu'));
+  await waitForWidget(tester, menu);
+  await tapAndSettle(tester, menu);
+  await tapAndSettle(
+    tester,
+    find.widgetWithText(PopupMenuItem<String>, 'Settings'),
+  );
+}
+
 /// Closes the on-screen keyboard. Text entered by a test bypasses the platform
 /// input connection, so a real keyboard can stay open and hide the shell's
 /// bottom navigation.

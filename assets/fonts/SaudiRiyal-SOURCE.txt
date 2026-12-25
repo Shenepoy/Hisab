@@ -1,0 +1,12 @@
+Saudi Riyal Font by Emran Alhaddad
+https://github.com/emran-alhaddad/Saudi-Riyal-Font
+Revision: dc8a3cbed0152eda893f677e0edb097ba4ddb3f3
+
+Unmodified TrueType fonts from fonts/regular and fonts/bold, distributed
+under the SIL Open Font License in SaudiRiyal-OFL.txt.
+Registered as the SaudiRiyal fallback family to render U+20C1 offline.
+
+Symbol specification:
+https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-22/
+Usage guidelines:
+https://www.sama.gov.sa/en-US/Currency/SRS/Pages/Guideline.aspx

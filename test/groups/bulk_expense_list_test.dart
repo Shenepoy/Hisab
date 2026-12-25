@@ -9,10 +9,13 @@ import 'package:hisab/features/expenses/widgets/expense_batch_sheet.dart';
 import 'package:hisab/features/groups/pages/group_detail_page.dart';
 import 'package:hisab/features/groups/providers/group_member_provider.dart';
 import 'package:hisab/features/groups/providers/groups_provider.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUpAll(initializeDateFormatting);
+
   testWidgets('bulk toolbar keeps one row on a narrow layout with large text', (
     tester,
   ) async {
