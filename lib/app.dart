@@ -157,8 +157,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         onDragDelta: (delta) => _moveDebugFab(delta, viewport, isRtl),
       ),
     );
-    // The developer button sits beside the router. Give its tooltip an overlay
-    // in the same viewport as the draggable button.
+    // This button sits beside the router, so its tooltip needs its own overlay.
     return Positioned.fill(
       child: Overlay.wrap(child: Stack(children: [positionedFab])),
     );

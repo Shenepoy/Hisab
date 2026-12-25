@@ -23,6 +23,7 @@ import '../../../core/theme/theme_config.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/currency_helpers.dart';
 import '../../../core/utils/form_validators.dart';
+import '../../../core/utils/numeric_input.dart';
 import '../../../core/utils/run_guarded_async.dart';
 import '../../../core/theme/accent_style.dart';
 import '../../../core/widgets/group_section_header.dart';
@@ -66,10 +67,14 @@ class GroupCreatePage extends ConsumerStatefulWidget {
   final bool isPersonal;
   final int initialStep;
 
+  /// Pops the new list's ID to the caller instead of opening the list.
+  final bool returnCreatedId;
+
   const GroupCreatePage({
     super.key,
     this.isPersonal = false,
     this.initialStep = 0,
+    this.returnCreatedId = false,
   });
 
   @override
@@ -500,8 +505,8 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
   int? _budgetAmountCentsFromField() {
     final trimmed = _budgetController.text.trim();
     if (trimmed.isEmpty) return null;
-    final value = int.tryParse(trimmed.replaceAll(',', ''));
-    if (value == null || value < 0) return null;
+    final value = parseWholeAmount(trimmed);
+    if (value == null) return null;
     final decimals =
         CurrencyHelpers.fromCode(_selectedCurrency.code)?.decimalDigits ?? 2;
     final divisor = CurrencyHelpers.divisorForDecimalDigits(decimals);
@@ -512,8 +517,11 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
     if (_saving) return;
     final orderedDraftPeople = _flattenDraftPeople();
     final name = _nameController.text.trim();
-    if (FormValidators.groupName(name) != null) {
-      // Jump back to name step if somehow invalid on create.
+    final budgetInvalid =
+        widget.isPersonal &&
+        FormValidators.optionalWholeAmount(_budgetController.text) != null;
+    if (FormValidators.groupName(name) != null || budgetInvalid) {
+      // Jump back to the first step if somehow invalid on create.
       if (_currentPage != 0) {
         _pageController.jumpToPage(0);
         setState(() => _currentPage = 0);
@@ -623,7 +631,12 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
             : CelebrationKind.newGroup,
         dedupeKey: CelebrationKeys.groupCreated(id),
       );
-      if (mounted) context.go(RoutePaths.groupDetail(id));
+      if (!mounted) return;
+      if (widget.returnCreatedId) {
+        Navigator.of(context).pop<String>(id);
+      } else {
+        context.go(RoutePaths.groupDetail(id));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -968,6 +981,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                     controller: _budgetController,
                     focusNode: _budgetFocusNode,
                     keyboardType: TextInputType.number,
+                    validator: FormValidators.optionalWholeAmount,
                     decoration: InputDecoration(
                       labelText: 'budget_amount'.tr(),
                       hintText:

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/expense_totals.dart';
 import '../../../domain/domain.dart';
+import '../../../domain/local_self.dart';
 import '../../expenses/category_icons.dart';
 import 'groups_provider.dart';
 
@@ -267,7 +268,9 @@ class GroupAnalyticsData {
   /// Tag ids seen on non-transfer expenses (before payer/category filters).
   final Set<String> availableCategoryIds;
   final int totalAmountCents;
-  final int myAmountCents;
+
+  /// Null when the group has no known "you".
+  final int? myAmountCents;
   final int averagePerDayCents;
   final int transactionCount;
   final TrendGranularity trendGranularity;
@@ -305,8 +308,10 @@ final groupAnalyticsDataProvider =
                           tags: tags,
                           expenses: expenses,
                           query: query,
-                          currentUserParticipantId:
-                              participants.firstOrNull?.id,
+                          currentUserParticipantId: localSelfParticipantId(
+                            group,
+                            participants,
+                          ),
                         ),
                       );
                     },
@@ -392,7 +397,7 @@ GroupAnalyticsData computeGroupAnalytics({
     filteredExpenses: filtered,
     availableCategoryIds: availableCategoryIds,
     totalAmountCents: totalCents,
-    myAmountCents: myCents,
+    myAmountCents: currentUserParticipantId == null ? null : myCents,
     averagePerDayCents: averagePerDay,
     transactionCount: filtered.length,
     trendGranularity: trend.granularity,

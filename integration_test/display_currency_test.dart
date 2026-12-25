@@ -63,11 +63,8 @@ void main() {
 
         // ── Stage: create group ──
         await stage('create group for display currency', () async {
-          await pumpAndSettleWithTimeout(tester);
-          await scrollUntilVisible(
-            tester,
-            textAnyOf(tester, ['Groups', 'المجموعات']),
-          );
+          await hideKeyboard(tester);
+          await waitForAnyText(tester, ['Groups', 'المجموعات']);
           await tester.ensureVisible(
             textAnyOf(tester, ['Groups', 'المجموعات']).first,
           );
