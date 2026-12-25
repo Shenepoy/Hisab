@@ -177,10 +177,10 @@ void main() {
         // ── Stage: settings persist ──
         await stage('settings persist', () async {
           // After the About section the browse list is scrolled down and Theme is
-          // lazily disposed. Scroll the settings ListView specifically — the
-          // page-section index also owns a Scrollable that must not be dragged.
+          // lazily disposed. Scroll the settings page specifically: the shell
+          // keeps the home list mounted beside it.
           final settingsScrollable = find.descendant(
-            of: find.byKey(const PageStorageKey<String>('settings_list')),
+            of: find.byKey(const PageStorageKey<String>('shell_settings')),
             matching: find.byType(Scrollable),
           );
           final themeTile = textAnyOf(tester, ['Theme', 'المظهر']);

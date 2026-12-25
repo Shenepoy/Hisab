@@ -191,7 +191,7 @@ void main() {
 
         // Expand the bill breakdown section
         final breakdownSection = find.text('Bill breakdown');
-        await waitForWidget(tester, breakdownSection);
+        // The keyboard can leave this section below the lazily built part.
         await scrollUntilVisible(tester, breakdownSection);
         await tapAndSettle(tester, breakdownSection.first);
         await tester.pump(const Duration(milliseconds: 500));

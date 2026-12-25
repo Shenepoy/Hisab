@@ -97,6 +97,7 @@ void main() {
         await pumpAndSettleWithTimeout(tester);
         // On web, watchByGroupId uses polling (800ms). Wait for content.
         await tester.pump(const Duration(milliseconds: 2500));
+        await dismissSettleExplainer(tester);
         // Tab should show either participants or "add participants first"
         final hasContent =
             find.textContaining('Add Participants').evaluate().isNotEmpty ||

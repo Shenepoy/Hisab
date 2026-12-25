@@ -31,16 +31,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await pumpAndSettleWithTimeout(tester);
       await waitForWidget(tester, find.text('Permissions'));
-      recordStage('onboarding: Permissions page', 'PASSED');
-
-      recordStage('onboarding: Connect page', 'STARTED');
-      await tapAndSettle(tester, find.text('Next'));
-      await tester.pump(const Duration(milliseconds: 500));
-      await pumpAndSettleWithTimeout(tester);
-      await waitForWidget(tester, find.text('Connect'));
-      // Default mode is offline; Start completes without sign-in.
+      // Permissions is the last page; there is no account step offline.
       expect(find.text('Start'), findsOneWidget);
-      recordStage('onboarding: Connect page', 'PASSED');
+      recordStage('onboarding: Permissions page', 'PASSED');
 
       recordStage('onboarding: complete and land on home', 'STARTED');
       await tapAndSettle(tester, find.text('Start'));

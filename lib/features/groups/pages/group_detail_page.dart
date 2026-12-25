@@ -51,6 +51,7 @@ import '../../expenses/category_icons.dart';
 import '../providers/group_analytics_provider.dart';
 import '../../balance/widgets/balance_list.dart';
 import '../../../domain/domain.dart';
+import '../../../domain/local_self.dart';
 import '../utils/group_icon_utils.dart';
 
 const double _kTabFabBottomClearance = 96.0;
@@ -841,9 +842,8 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
       data: (participants) {
         final nameOf = {for (final p in participants) p.id: p.name};
         final currentUserParticipantId =
-            myMemberAsync is AsyncData<GroupMember?>
-            ? myMemberAsync.value?.participantId
-            : null;
+            myMemberAsync.asData?.value?.participantId ??
+            localSelfParticipantId(group, participants);
 
         return expensesAsync.when(
           data: (expenses) {
@@ -1047,6 +1047,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                   myShareCents: myShareCents,
                   youPaidCents: youPaidCents,
                   totalCents: totalCents,
+                  knowsSelf: currentUserParticipantId != null,
                 ),
               _ExpenseListToolsItem(firstDate: firstDateKey),
               if (dateKeys.isEmpty && hasActiveListFilters)
@@ -1358,42 +1359,48 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: ExpenseSummaryCard(
-                                          label: 'your_share'.tr(),
-                                          value:
-                                              '${CurrencyFormatter.formatCompactCents(item.myShareCents)} $currencyCode',
-                                          valueWidget:
-                                              AmountWithSecondaryDisplay(
-                                                amountCents: item.myShareCents,
-                                                groupCurrencyCode: currencyCode,
-                                                showSecondary: false,
-                                                softWrap: false,
-                                                maxLines: 1,
-                                              ),
+                                  if (item.knowsSelf) ...[
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: ExpenseSummaryCard(
+                                            label: 'your_share'.tr(),
+                                            value:
+                                                '${CurrencyFormatter.formatCompactCents(item.myShareCents)} $currencyCode',
+                                            valueWidget:
+                                                AmountWithSecondaryDisplay(
+                                                  amountCents:
+                                                      item.myShareCents,
+                                                  groupCurrencyCode:
+                                                      currencyCode,
+                                                  showSecondary: false,
+                                                  softWrap: false,
+                                                  maxLines: 1,
+                                                ),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: ExpenseSummaryCard(
-                                          label: 'you_paid'.tr(),
-                                          value:
-                                              '${CurrencyFormatter.formatCompactCents(item.youPaidCents)} $currencyCode',
-                                          valueWidget:
-                                              AmountWithSecondaryDisplay(
-                                                amountCents: item.youPaidCents,
-                                                groupCurrencyCode: currencyCode,
-                                                showSecondary: false,
-                                                softWrap: false,
-                                                maxLines: 1,
-                                              ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: ExpenseSummaryCard(
+                                            label: 'you_paid'.tr(),
+                                            value:
+                                                '${CurrencyFormatter.formatCompactCents(item.youPaidCents)} $currencyCode',
+                                            valueWidget:
+                                                AmountWithSecondaryDisplay(
+                                                  amountCents:
+                                                      item.youPaidCents,
+                                                  groupCurrencyCode:
+                                                      currencyCode,
+                                                  showSecondary: false,
+                                                  softWrap: false,
+                                                  maxLines: 1,
+                                                ),
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
                                   ExpenseSummaryCard(
                                     label: 'total_expenses'.tr(),
                                     value:
@@ -3007,10 +3014,15 @@ class _ExpenseListSummaryItem extends _ExpenseListItem {
   final int myShareCents;
   final int youPaidCents;
   final int totalCents;
+
+  /// False when nobody in the group is known to be the user, so the two "you"
+  /// amounts have no meaning.
+  final bool knowsSelf;
   _ExpenseListSummaryItem({
     required this.myShareCents,
     required this.youPaidCents,
     required this.totalCents,
+    required this.knowsSelf,
   }) : super();
 }
 

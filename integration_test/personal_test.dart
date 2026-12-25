@@ -23,6 +23,8 @@ void main() {
           find.byKey(const Key('wizard_name_field')),
           'My Budget',
         );
+        // The keyboard can cover the budget field.
+        await hideKeyboard(tester);
         // Optional budget (integer): enter 500
         await enterTextAndPump(
           tester,
@@ -54,14 +56,6 @@ void main() {
         expect(find.text('My Budget'), findsWidgets);
         expect(find.text('Balance'), findsNothing);
         expect(find.text('People'), findsNothing);
-        // Budget set on create (500) is displayed in the header; wait for expenses
-        // to load (_PersonalBudgetHeader shows loading until expensesByGroupProvider emits)
-        await waitForWidget(
-          tester,
-          find.byKey(const Key('personal_budget_amount')),
-          timeout: const Duration(seconds: 15),
-        );
-        expect(find.byKey(const Key('personal_budget_amount')), findsOneWidget);
       });
 
       // ── Stage: add expense ──
@@ -108,6 +102,9 @@ void main() {
         // Personal list settings page uses the group settings page,
         // which shows the list name in the group header.
         expect(find.text('My Budget'), findsWidgets);
+        // The budget entered on create (500) was saved.
+        await scrollUntilVisible(tester, find.textContaining('500'));
+        expect(find.textContaining('500'), findsOneWidget);
       });
 
       // ── Stage: delete personal budget ──
