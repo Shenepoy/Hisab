@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../widgets/hisab_logo_loader.dart';
 import 'startup_signal.dart';
@@ -35,9 +35,9 @@ class MobileStartupSplash extends StatefulWidget {
   /// Called from the localized MaterialApp builder. The child is already
   /// mounted behind the splash, including its original router and providers.
   static void pageBuilt(BuildContext context) {
-    context
-        .findAncestorStateOfType<_MobileStartupSplashState>()
-        ?._onPageBuilt();
+    context.findAncestorStateOfType<_MobileStartupSplashState>()
+      ?.._onPageBuilt()
+      .._useBrightness(Theme.of(context).brightness);
   }
 
   @override
@@ -49,9 +49,19 @@ class _MobileStartupSplashState extends State<MobileStartupSplash> {
   bool _waiting = true;
   bool _pageBuilt = false;
   bool _resting = false;
+  Brightness? _brightness;
   Timer? _timeout;
   Timer? _poll;
   Timer? _restTimer;
+
+  void _useBrightness(Brightness brightness) {
+    if (_brightness == brightness) return;
+    _brightness = brightness;
+    // Called while the app builds, so the bar icons follow a frame later.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   void _onPageBuilt() {
     if (_pageBuilt) return;
@@ -119,7 +129,8 @@ class _MobileStartupSplashState extends State<MobileStartupSplash> {
     final arabic =
         WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ar';
     final showLogo = _waiting && !kIsWeb;
-    return Stack(
+    final page = _brightness;
+    final content = Stack(
       fit: StackFit.expand,
       alignment: Alignment.center,
       children: [
@@ -132,7 +143,7 @@ class _MobileStartupSplashState extends State<MobileStartupSplash> {
           Directionality(
             textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
             child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle.light,
+              value: _barStyle(Brightness.dark),
               child: ColoredBox(
                 color: const Color(0xFF000000),
                 child: Center(
@@ -148,5 +159,20 @@ class _MobileStartupSplashState extends State<MobileStartupSplash> {
           ),
       ],
     );
+    // The system keeps the logo's light bar icons until something replaces
+    // them, and not every page has an app bar that does.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _barStyle(page ?? Brightness.dark),
+      child: content,
+    );
   }
+
+  /// Status bar only, so the navigation bar keeps its own look.
+  static SystemUiOverlayStyle _barStyle(Brightness background) =>
+      SystemUiOverlayStyle(
+        statusBarBrightness: background,
+        statusBarIconBrightness: background == Brightness.dark
+            ? Brightness.light
+            : Brightness.dark,
+      );
 }

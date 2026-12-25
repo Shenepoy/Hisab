@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -8,6 +7,7 @@ import 'package:hisab/core/startup/mobile_startup_splash.dart';
 import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab/core/theme/blood_orange_theme.dart';
 import 'package:hisab/core/theme/flex_theme_builder.dart';
@@ -195,6 +195,42 @@ void main() {
       await play(tester, 100);
       expect(logo, findsNothing);
     });
+  });
+
+  testWidgets('the status bar follows the page after the launch logo', (
+    tester,
+  ) async {
+    final mode = ValueNotifier(ThemeMode.light);
+    addTearDown(mode.dispose);
+    Brightness? icons() => SystemChrome.latestStyle?.statusBarIconBrightness;
+    await tester.pumpWidget(
+      MobileStartupSplash(
+        child: ValueListenableBuilder(
+          valueListenable: mode,
+          builder: (_, value, _) => MaterialApp(
+            theme: ThemeData.light(),
+            darkTheme: ThemeData.dark(),
+            themeMode: value,
+            themeAnimationDuration: Duration.zero,
+            builder: (context, child) {
+              MobileStartupSplash.pageBuilt(context);
+              return child!;
+            },
+            // No app bar, so nothing on the page sets the status bar.
+            home: const Text('Trip'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(icons(), Brightness.light);
+    await tester.pumpAndSettle();
+    expect(find.byType(HisabLogoLoader), findsNothing);
+    expect(icons(), Brightness.dark);
+    expect(SystemChrome.latestStyle?.systemNavigationBarColor, isNull);
+    mode.value = ThemeMode.dark;
+    await tester.pumpAndSettle();
+    expect(icons(), Brightness.light);
   });
 
   testWidgets(
