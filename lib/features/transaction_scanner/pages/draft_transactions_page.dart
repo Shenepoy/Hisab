@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,7 +32,7 @@ class DraftTransactionsPage extends ConsumerWidget {
       ),
       body: ConstrainedContent(
         child: draftsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
           error: (e, _) => Center(
             child: Text('error_with_details'.tr(namedArgs: {'details': '$e'})),
           ),

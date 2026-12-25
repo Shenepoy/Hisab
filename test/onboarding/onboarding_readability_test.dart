@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:hisab/features/onboarding/pages/onboarding_page.dart';
 import 'package:hisab/features/onboarding/widgets/onboarding_shared.dart';
+import 'package:hisab/features/onboarding/widgets/onboarding_sky_backdrop.dart';
 import 'package:hisab/features/onboarding/widgets/onboarding_welcome_page.dart';
 import 'package:hisab/core/settings/providers/settings_framework_providers.dart';
 
@@ -80,6 +81,14 @@ void main() {
       );
       expect(find.byType(OnboardingTitleBlock), findsOneWidget);
     }
+  });
+
+  testWidgets('AMOLED shows the canvas without the meadow', (tester) async {
+    SharedPreferences.setMockInitialValues({'theme_mode': 'amoled'});
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
+    await pumpStep(tester, 0);
+    expect(find.byType(OnboardingPage), findsOneWidget);
+    expect(find.byType(OnboardingSkyBackdrop), findsNothing);
   });
 
   testWidgets('welcome section label is bare sky text too', (tester) async {

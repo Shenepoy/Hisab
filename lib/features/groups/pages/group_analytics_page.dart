@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -140,7 +141,7 @@ class _GroupAnalyticsPageState extends ConsumerState<GroupAnalyticsPage>
     return analyticsAsync.when(
       loading: () => _analyticsShell(
         context,
-        body: const Center(child: CircularProgressIndicator()),
+        body: const Center(child: HisabLogoLoader()),
       ),
       error: (e, st) => _analyticsShell(
         context,

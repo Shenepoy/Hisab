@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -142,8 +143,7 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                       ],
                     );
                   },
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
+                  loading: () => const Center(child: HisabLogoLoader()),
                   error: (e, st) {
                     return Center(
                       child: ErrorContentWidget(
@@ -158,7 +158,7 @@ class _ArchivedGroupsPageState extends ConsumerState<ArchivedGroupsPage> {
                     );
                   },
                 ),
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: HisabLogoLoader()),
                 error: (e, st) {
                   return Center(
                     child: ErrorContentWidget(

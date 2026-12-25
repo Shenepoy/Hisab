@@ -1,4 +1,5 @@
 import 'package:currency_picker/currency_picker.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
@@ -337,10 +338,8 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           },
         );
       },
-      loading: () => _settingsShell(
-        context,
-        body: const Center(child: CircularProgressIndicator()),
-      ),
+      loading: () =>
+          _settingsShell(context, body: const Center(child: HisabLogoLoader())),
       error: (e, st) {
         return _settingsShell(
           context,
@@ -865,7 +864,7 @@ class _GroupSettingsPageState extends ConsumerState<GroupSettingsPage>
           ],
         );
       },
-      loading: () => const CircularProgressIndicator(),
+      loading: () => const HisabLogoLoader(),
       error: (e, st) {
         Log.warning('Group settings load error', error: e, stackTrace: st);
         return ErrorContentWidget(

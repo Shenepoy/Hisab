@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -39,6 +40,35 @@ void main() {
   setUpAll(() {
     EasyLocalization.logger.enableBuildModes = [];
   });
+
+  for (final scan in [false, true]) {
+    testWidgets(
+      'camera startup uses the selected motion when scanAfter is $scan',
+      (tester) async {
+        final controller = ReceiptCameraController.forTest(
+          initialStatus: ReceiptCameraStatus.loading,
+        );
+        addTearDown(controller.dispose);
+        await pumpApp(
+          tester,
+          pumpAndSettle: false,
+          child: ReceiptCameraViewer(
+            maxRemaining: 1,
+            scanAfter: scan,
+            expanded: false,
+            controller: controller,
+            onToggleExpanded: () {},
+            onPop: (_) {},
+          ),
+        );
+        await tester.pump();
+        expect(
+          tester.widget<HisabLogoLoader>(find.byType(HisabLogoLoader)).motion,
+          scan ? HisabLoaderMotion.receiptFeed : HisabLoaderMotion.wedgeRelay,
+        );
+      },
+    );
+  }
 
   testWidgets('no-camera state offers gallery escape and close', (
     tester,

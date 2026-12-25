@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
@@ -126,9 +127,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
                 ref.invalidate(futureGroupProvider(widget.groupId));
               });
             });
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
+            return const Scaffold(body: Center(child: HisabLogoLoader()));
           }
           return const MissingRoutePage(
             titleKey: 'group_not_found',
@@ -138,7 +137,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
         return _GroupDetailContent(group: group, initialTab: widget.initialTab);
       },
       loading: (context) =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+          const Scaffold(body: Center(child: HisabLogoLoader())),
     );
   }
 }
@@ -1312,11 +1311,11 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               ),
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
           error: (e, st) => _ExpensesTab._buildError(ref, groupId, e),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
       error: (e, st) => _ExpensesTab._buildError(ref, groupId, e),
     );
   }
@@ -1545,7 +1544,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
               ),
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
           error: (e, st) {
             return Center(
               child: ErrorContentWidget(
@@ -1559,7 +1558,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> {
           },
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
       error: (e, st) {
         return Center(
           child: ErrorContentWidget(

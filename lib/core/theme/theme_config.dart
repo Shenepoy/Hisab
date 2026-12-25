@@ -79,6 +79,21 @@ class ThemeConfig {
   static const double appBarElevation = elevationNone;
   static const bool appBarCenterTitle = true;
 
+  /// Page-level surfaces stay black, including the app bar while scrolling.
+  static ThemeData withAmoledBackground(ThemeData theme) => theme.copyWith(
+    canvasColor: amoledSurface,
+    scaffoldBackgroundColor: amoledSurface,
+    colorScheme: theme.colorScheme.copyWith(
+      surface: amoledSurface,
+      surfaceDim: amoledSurface,
+      surfaceContainerLowest: amoledSurface,
+    ),
+    appBarTheme: theme.appBarTheme.copyWith(
+      backgroundColor: amoledSurface,
+      surfaceTintColor: Colors.transparent,
+    ),
+  );
+
   /// Returns a contrasting foreground color (white or black) for content drawn
   /// on the given [background]. Use for icons/text on arbitrary colors (e.g.
   /// group color, color picker chip), not for theme surfaces.

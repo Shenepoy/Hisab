@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/layout/responsive_sheet.dart';
@@ -54,12 +55,15 @@ class _ExpensePhotoGalleryDialog extends StatefulWidget {
       _ExpensePhotoGalleryDialogState();
 }
 
+enum _PhotoOperation { edit, scan }
+
 class _ExpensePhotoGalleryDialogState
     extends State<_ExpensePhotoGalleryDialog> {
   late List<ExpensePhotoItem> _images;
   late PageController _pageController;
   late int _index;
-  bool _busy = false;
+  _PhotoOperation? _operation;
+  bool get _busy => _operation != null;
   final Map<int, GlobalKey> _thumbKeys = {};
 
   @override
@@ -88,7 +92,7 @@ class _ExpensePhotoGalleryDialogState
   Future<void> _rotate(int degrees) async {
     if (_busy || _images.isEmpty) return;
     final i = _index;
-    setState(() => _busy = true);
+    setState(() => _operation = _PhotoOperation.edit);
     try {
       final source = await _resolveBytes(_images[i]);
       if (source == null || !mounted) return;
@@ -100,7 +104,7 @@ class _ExpensePhotoGalleryDialogState
         _images[i] = (bytes: rotated, url: _images[i].url);
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _operation = null);
     }
   }
 
@@ -132,13 +136,13 @@ class _ExpensePhotoGalleryDialogState
     if (!widget.scanEnabled || onScan == null || _busy || _images.isEmpty) {
       return;
     }
-    setState(() => _busy = true);
+    setState(() => _operation = _PhotoOperation.scan);
     try {
       final bytes = await _resolveBytes(_images[_index]);
       if (bytes == null || !mounted) return;
       await onScan(bytes);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _operation = null);
     }
   }
 
@@ -212,7 +216,19 @@ class _ExpensePhotoGalleryDialogState
                           ),
                         ),
                       ),
-                      const SizedBox(width: 48),
+                      SizedBox(
+                        width: 48,
+                        child: Center(
+                          child: switch (_operation) {
+                            _PhotoOperation.scan =>
+                              const HisabLogoLoader.receipt(size: 24),
+                            _PhotoOperation.edit => const HisabLogoLoader(
+                              size: 24,
+                            ),
+                            null => null,
+                          },
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -235,10 +251,7 @@ class _ExpensePhotoGalleryDialogState
                           },
                         ),
                 ),
-                if (_busy)
-                  const LinearProgressIndicator(minHeight: 2)
-                else
-                  const SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
                   child: Row(

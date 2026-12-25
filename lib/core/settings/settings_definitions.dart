@@ -89,6 +89,7 @@ final themeSchemeSettingDef = const EnumSetting(
   options: flexSchemeOptionIds,
   optionLabels: {
     'green': 'theme_scheme_green',
+    'bloodOrange': 'theme_scheme_bloodOrange',
     'blue': 'theme_scheme_blue',
     'tealM3': 'theme_scheme_teal',
     'indigo': 'theme_scheme_indigo',

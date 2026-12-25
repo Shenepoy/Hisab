@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -357,7 +358,7 @@ class _ExpenseDetailShellState extends ConsumerState<ExpenseDetailShell>
     } else if (bodyReady || _hasPlayedEnter) {
       body = _wrapEnter(widget.child);
     } else {
-      body = const Center(child: CircularProgressIndicator());
+      body = const Center(child: HisabLogoLoader());
     }
 
     final canPop = routerCanPop(context);

@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 
 import '../motion/app_motion.dart';
+import 'blood_orange_theme.dart';
 import 'theme_config.dart';
 import 'theme_extensions.dart';
 
-/// Curated [FlexScheme] enum names shown in settings, plus "custom".
+/// Built-in and Hisab presets shown in settings, plus "custom".
 /// Order and selection can be changed here.
 const List<String> flexSchemeOptionIds = [
+  BloodOrangeTheme.id,
   'green',
   'blue',
   'tealM3',
@@ -20,22 +22,23 @@ const List<String> flexSchemeOptionIds = [
   'custom',
 ];
 
-/// Default theme scheme (closest to legacy default green 0xFF2E7D32).
-const String defaultThemeSchemeId = 'green';
+/// Scheme used when the installation has no saved color preference.
+const String defaultThemeSchemeId = BloodOrangeTheme.id;
+
+final _flexSchemes = FlexScheme.values.asNameMap();
 
 /// Primary color for a scheme id (for settings preview chips). Returns transparent for "custom".
 Color primaryColorForSchemeId(String schemeId) {
+  if (schemeId == BloodOrangeTheme.id) return BloodOrangeTheme.lightPrimary;
   if (schemeId == 'custom') return Colors.transparent;
-  try {
-    final scheme = FlexScheme.values.byName(schemeId);
-    return FlexThemeData.light(scheme: scheme).colorScheme.primary;
-  } catch (_) {
-    return Colors.grey;
-  }
+  final scheme = _flexSchemes[schemeId];
+  return scheme == null
+      ? Colors.grey
+      : FlexThemeData.light(scheme: scheme).colorScheme.primary;
 }
 
 /// Builds light and dark [ThemeData] using FlexColorScheme.
-/// Supports predefined [FlexScheme] by name or custom seed color.
+/// Supports the Hisab preset, built-in [FlexScheme] names and custom seeds.
 class FlexThemeBuilder {
   FlexThemeBuilder._();
 
@@ -97,9 +100,10 @@ class FlexThemeBuilder {
     Brightness brightness, {
     required bool alwaysShowScrollbars,
     required double scaleFactor,
+    bool isBloodOrange = false,
   }) {
     // Override light surfaces to match previous app look (white / light grey).
-    final colorScheme = brightness == Brightness.light
+    final colorScheme = brightness == Brightness.light && !isBloodOrange
         ? theme.colorScheme.copyWith(
             surface: ThemeConfig.lightSurface,
             surfaceContainerHighest: ThemeConfig.lightSurfaceContainerHighest,
@@ -201,7 +205,7 @@ class FlexThemeBuilder {
     );
   }
 
-  /// Builds light theme. [themeScheme] is a [FlexScheme] enum name or "custom".
+  /// Builds the light theme for the saved preset or custom color.
   /// When "custom", [themeColorValue] is used as seed (int, e.g. 0xFF2E7D32).
   static ThemeData light({
     required String themeScheme,
@@ -211,19 +215,22 @@ class FlexThemeBuilder {
   }) {
     final scaleFactor = ThemeConfig.getTextScaleFactor(fontSizeScale);
     final ThemeData baseTheme;
-    if (themeScheme == 'custom') {
+    if (themeScheme == BloodOrangeTheme.id) {
+      baseTheme = BloodOrangeTheme.build(Brightness.light);
+    } else if (themeScheme == 'custom') {
       final seedColor = Color(themeColorValue);
       baseTheme = FlexThemeData.light(
         colors: FlexSchemeColor.from(primary: seedColor),
         keyColors: FlexKeyColors(keyPrimary: seedColor),
       );
     } else {
-      final scheme = FlexScheme.values.byName(themeScheme);
+      final scheme = _flexSchemes[themeScheme] ?? FlexScheme.green;
       baseTheme = FlexThemeData.light(scheme: scheme);
     }
     return _applyAppOverrides(
       baseTheme,
       Brightness.light,
+      isBloodOrange: themeScheme == BloodOrangeTheme.id,
       alwaysShowScrollbars: alwaysShowScrollbars,
       scaleFactor: scaleFactor,
     );
@@ -239,7 +246,9 @@ class FlexThemeBuilder {
   }) {
     final scaleFactor = ThemeConfig.getTextScaleFactor(fontSizeScale);
     final ThemeData baseTheme;
-    if (themeScheme == 'custom') {
+    if (themeScheme == BloodOrangeTheme.id) {
+      baseTheme = BloodOrangeTheme.build(Brightness.dark, amoled: amoled);
+    } else if (themeScheme == 'custom') {
       final seedColor = Color(themeColorValue);
       baseTheme = FlexThemeData.dark(
         colors: FlexSchemeColor.from(primary: seedColor),
@@ -247,14 +256,16 @@ class FlexThemeBuilder {
         darkIsTrueBlack: amoled,
       );
     } else {
-      final scheme = FlexScheme.values.byName(themeScheme);
+      final scheme = _flexSchemes[themeScheme] ?? FlexScheme.green;
       baseTheme = FlexThemeData.dark(scheme: scheme, darkIsTrueBlack: amoled);
     }
-    return _applyAppOverrides(
+    final theme = _applyAppOverrides(
       baseTheme,
       Brightness.dark,
+      isBloodOrange: themeScheme == BloodOrangeTheme.id,
       alwaysShowScrollbars: alwaysShowScrollbars,
       scaleFactor: scaleFactor,
     );
+    return amoled ? ThemeConfig.withAmoledBackground(theme) : theme;
   }
 }

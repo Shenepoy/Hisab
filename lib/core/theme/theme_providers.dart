@@ -8,6 +8,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'accent_style.dart';
 import 'experiment_styles.dart';
 import 'flex_theme_builder.dart';
+import 'theme_config.dart';
 import '../debug/debug_menu.dart';
 import '../settings/providers/settings_framework_providers.dart';
 
@@ -95,7 +96,12 @@ AppThemes appThemes(Ref ref) {
   );
   return AppThemes(
     light: withAccentStyle(result.light, subtleAccents: subtleAccentsValue),
-    dark: withAccentStyle(result.dark, subtleAccents: subtleAccentsValue),
+    dark: withAccentStyle(
+      themeModeValue == 'amoled'
+          ? ThemeConfig.withAmoledBackground(result.dark)
+          : result.dark,
+      subtleAccents: subtleAccentsValue,
+    ),
   );
 }
 

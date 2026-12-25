@@ -16,6 +16,7 @@ import 'core/debug/integration_test_mode.dart';
 import 'core/layout/layout_breakpoints.dart';
 import 'core/motion/app_motion.dart';
 import 'core/navigation/app_router.dart';
+import 'core/startup/mobile_startup_splash.dart';
 import 'core/theme/app_scroll_behavior.dart';
 import 'core/theme/theme_providers.dart';
 import 'core/widgets/back_button_keyboard_dismiss.dart';
@@ -145,7 +146,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       viewport.height - 96 - fabExtent,
     );
     final position = _debugFabPosition ?? defaultPosition;
-    return Positioned(
+    final positionedFab = Positioned(
       left: position.dx.clamp(edgeMargin, maxLeft).toDouble(),
       top: position.dy.clamp(edgeMargin, maxTop).toDouble(),
       child: DebugMenuFab(
@@ -155,6 +156,11 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         whenSheetClosed: _closeDebugMenu,
         onDragDelta: (delta) => _moveDebugFab(delta, viewport, isRtl),
       ),
+    );
+    // The developer button sits beside the router. Give its tooltip an overlay
+    // in the same viewport as the draggable button.
+    return Positioned.fill(
+      child: Overlay.wrap(child: Stack(children: [positionedFab])),
     );
   }
 
@@ -194,6 +200,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           builder: (context, child) {
+            if (child != null) MobileStartupSplash.pageBuilt(context);
             final isRtl = context.locale.languageCode == 'ar';
             final isDebug = ref.watch(showDebugMenuProvider);
             final content = BackButtonKeyboardDismiss(

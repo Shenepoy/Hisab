@@ -14,14 +14,15 @@ class AppBrandMark extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(size * 0.26),
-      child: Image.asset(
-        'assets/Hisab.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        // The app name is always spelled out beside the mark, so announcing it
-        // again would just repeat the heading.
-        excludeFromSemantics: true,
+      child: ColoredBox(
+        color: const Color(0xFFF8F1DF),
+        child: SizedBox.square(
+          dimension: size,
+          child: Padding(
+            padding: EdgeInsets.all(size * 0.06),
+            child: Image.asset('assets/Hisab.png', excludeFromSemantics: true),
+          ),
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:currency_picker/currency_picker.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
@@ -848,14 +849,7 @@ class _GroupCreatePageState extends ConsumerState<GroupCreatePage>
                         key: const Key('wizard_create_button'),
                         onPressed: _saving ? null : _createGroup,
                         icon: _saving
-                            ? SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colorScheme.onPrimary,
-                                ),
-                              )
+                            ? const HisabLogoLoader(size: 18)
                             : const Icon(Icons.check),
                         label: Text(
                           widget.isPersonal

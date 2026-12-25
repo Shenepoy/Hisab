@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
 
@@ -157,15 +158,7 @@ class ExpenseAmountSection extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (fetchingRate)
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
+              if (fetchingRate) const HisabLogoLoader(size: 14),
             ],
           ),
           const SizedBox(height: 6),

@@ -105,9 +105,11 @@ flutter_launcher_icons:
   remove_alpha_ios: true  # App Store rejects icons with alpha
   web:
     generate: true
-  image_path: "assets/Hisab.png"
-  adaptive_icon_background: "#FFFFFF"
+  image_path: "assets/brand/launcher.png"
+  adaptive_icon_background: "#F8F1DF"
   adaptive_icon_foreground: "assets/Hisab.png"
+  adaptive_icon_foreground_inset: 20
+  adaptive_icon_monochrome: "assets/brand/monochrome.png"
 
 flutter:
   uses-material-design: true

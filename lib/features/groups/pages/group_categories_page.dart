@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -196,7 +197,7 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
               orElse: () => null,
             ),
             body: groupAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: HisabLogoLoader()),
               error: (e, _) => Center(
                 child: ErrorContentWidget(
                   titleKey: 'generic_error',
@@ -217,8 +218,7 @@ class _GroupCategoriesPageState extends ConsumerState<GroupCategoriesPage> {
                 }
                 return ConstrainedContent(
                   child: tagsAsync.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
+                    loading: () => const Center(child: HisabLogoLoader()),
                     error: (e, _) => Center(child: Text('$e')),
                     data: (tags) {
                       final expenses =

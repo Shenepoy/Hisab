@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system foreground uses a 288dp canvas. Keep 64/288 of its width
+     for the mark so it matches the Flutter frame after system scaling. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/hisab_launch_mark"
+    android:inset="38.8889%" />

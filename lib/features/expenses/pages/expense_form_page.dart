@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:currency_picker/currency_picker.dart';
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -746,9 +747,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                 ref.invalidate(futureGroupProvider(widget.groupId));
               });
             });
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
+            return const Scaffold(body: Center(child: HisabLogoLoader()));
           }
           return MissingRoutePage(
             titleKey: 'group_not_found',
@@ -833,7 +832,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                       ),
                       title: Text('edit_expense'.tr()),
                     ),
-                    body: const Center(child: CircularProgressIndicator()),
+                    body: const Center(child: HisabLogoLoader()),
                   );
                 },
               );
@@ -1541,13 +1540,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
                                       ? null
                                       : _save,
                                   child: _saving
-                                      ? const SizedBox(
-                                          height: 24,
-                                          width: 24,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
+                                      ? const HisabLogoLoader(size: 24)
                                       : Text(
                                           (widget.expenseId != null
                                                   ? 'submit'
@@ -1566,8 +1559,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
               },
             );
           },
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          loading: () => const Scaffold(body: Center(child: HisabLogoLoader())),
           error: (e, st) {
             return Scaffold(
               body: Center(
@@ -1585,8 +1577,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage>
           },
         );
       },
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => const Scaffold(body: Center(child: HisabLogoLoader())),
       error: (e, st) {
         return Scaffold(
           body: Center(

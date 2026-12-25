@@ -1,3 +1,4 @@
+import 'package:hisab/core/widgets/hisab_logo_loader.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -81,7 +82,7 @@ class ExpenseDetailBody extends ConsumerWidget {
             // Wait for group so personal lists don't briefly flash Paid By/Split.
             final group = groupAsync.asData?.value;
             if (group == null && groupAsync.isLoading) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: HisabLogoLoader());
             }
             final nameOf = {for (final p in participants) p.id: p.name};
             final avatarOf = {for (final p in participants) p.id: p.avatarId};
@@ -259,12 +260,12 @@ class ExpenseDetailBody extends ConsumerWidget {
               children: children,
             );
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: HisabLogoLoader()),
+          error: (_, _) => const Center(child: HisabLogoLoader()),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(child: HisabLogoLoader()),
+      error: (_, _) => const Center(child: HisabLogoLoader()),
     );
   }
 
