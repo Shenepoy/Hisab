@@ -59,6 +59,8 @@ class _CelebrationHostState extends ConsumerState<CelebrationHost> {
         final game = _game;
         return Stack(
           fit: StackFit.expand,
+          // This sits above MaterialApp, so there is no text direction yet.
+          alignment: Alignment.center,
           children: [
             widget.child,
             if (game != null)

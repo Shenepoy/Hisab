@@ -94,14 +94,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   SettingsProviders? get _settings => ref.read(hisabSettingsProvidersProvider);
 
-  Widget _section(String title, IconData icon, List<Widget> children) {
+  Widget _section(String titleKey, IconData icon, List<Widget> children) {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
+        // Without its own key a section reads the page's saved scroll offset
+        // as its expanded state, and fails to build once the page scrolls.
+        key: PageStorageKey<String>('settings_section_$titleKey'),
         initiallyExpanded: true,
         leading: Icon(icon),
-        title: Text(title),
+        title: Text(titleKey.tr()),
         children: children,
       ),
     );
@@ -359,7 +362,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             controller: _scrollController,
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              _section('appearance'.tr(), Icons.palette, [
+              _section('appearance', Icons.palette, [
                 _enumTile(settings, themeModeSettingDef),
                 _enumTile(settings, themeSchemeSettingDef),
                 _colorTile(settings),
@@ -376,7 +379,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   extraAnimationsEnabledSettingDef,
                 ),
               ]),
-              _section('functional_settings'.tr(), Icons.tune, [
+              _section('functional_settings', Icons.tune, [
                 buildBoolSettingTile(
                   ref,
                   settings,
@@ -393,7 +396,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   expenseFormExpandBillBreakdownSettingDef,
                 ),
               ]),
-              _section('data_backup'.tr(), Icons.storage, [
+              _section('data_backup', Icons.storage, [
                 _action(
                   actionExportDataSettingDef,
                   () => runBackupExportFlow(context, ref),
@@ -403,32 +406,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   () => runBackupImportFlow(context, ref),
                 ),
               ]),
-              _section(
-                'scanner_section'.tr(),
-                Icons.document_scanner_outlined,
-                [
-                  buildBoolSettingTile(ref, settings, scannerEnabledSettingDef),
-                  buildBoolSettingTile(
-                    ref,
-                    settings,
-                    scannerCategorizeEnabledSettingDef,
-                  ),
-                  _action(
-                    actionScannerHubSettingDef,
-                    () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ScannerHubPage(),
-                      ),
+              _section('scanner_section', Icons.document_scanner_outlined, [
+                buildBoolSettingTile(ref, settings, scannerEnabledSettingDef),
+                buildBoolSettingTile(
+                  ref,
+                  settings,
+                  scannerCategorizeEnabledSettingDef,
+                ),
+                _action(
+                  actionScannerHubSettingDef,
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ScannerHubPage(),
                     ),
                   ),
-                  if (!ReceiptScanCapability.supportsOcr)
-                    ListTile(
-                      leading: const Icon(Icons.info_outline),
-                      title: Text('receipt_scan_unavailable'.tr()),
-                    ),
-                ],
-              ),
-              _section('advanced'.tr(), Icons.build, [
+                ),
+                if (!ReceiptScanCapability.supportsOcr)
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: Text('receipt_scan_unavailable'.tr()),
+                  ),
+              ]),
+              _section('advanced', Icons.build, [
                 _action(
                   actionReturnToOnboardingSettingDef,
                   () => context.go(RoutePaths.onboarding),
@@ -441,7 +440,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   destructive: true,
                 ),
               ]),
-              _section('about'.tr(), Icons.info, [
+              _section('about', Icons.info, [
                 _action(
                   actionPrivacyPolicySettingDef,
                   () => context.push(RoutePaths.privacyPolicy),

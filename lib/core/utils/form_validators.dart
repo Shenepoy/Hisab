@@ -1,5 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 
+import 'numeric_input.dart';
+
 /// Shared validators for local forms.
 class FormValidators {
   FormValidators._();
@@ -49,6 +51,12 @@ class FormValidators {
 
   static String? expenseTagLabel(String? value) =>
       requiredMaxLength(value, expenseTagLabelMax);
+
+  /// Blank, or a whole amount of zero or more.
+  static String? optionalWholeAmount(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    return parseWholeAmount(value) == null ? 'invalid_number'.tr() : null;
+  }
 
   /// Required, parseable number, and strictly greater than zero.
   static String? positiveAmount(String? value) {

@@ -145,7 +145,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       viewport.height - 96 - fabExtent,
     );
     final position = _debugFabPosition ?? defaultPosition;
-    return Positioned(
+    final positionedFab = Positioned(
       left: position.dx.clamp(edgeMargin, maxLeft).toDouble(),
       top: position.dy.clamp(edgeMargin, maxTop).toDouble(),
       child: DebugMenuFab(
@@ -155,6 +155,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         whenSheetClosed: _closeDebugMenu,
         onDragDelta: (delta) => _moveDebugFab(delta, viewport, isRtl),
       ),
+    );
+    // This button sits beside the router, so its tooltip needs its own overlay.
+    return Positioned.fill(
+      child: Overlay.wrap(child: Stack(children: [positionedFab])),
     );
   }
 
