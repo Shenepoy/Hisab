@@ -1,11 +1,14 @@
 package com.shenepoy.hisab
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.engine.FlutterEngine
@@ -93,7 +96,12 @@ object NotificationBridge {
                 val prefs = context.getSharedPreferences(
                     TransactionNotificationListener.PREFS_NAME, Context.MODE_PRIVATE
                 )
-                prefs.edit().putBoolean(TransactionNotificationListener.KEY_ENABLED, enabled).apply()
+                val edit = prefs.edit().putBoolean(TransactionNotificationListener.KEY_ENABLED, enabled)
+                if (enabled && !prefs.getBoolean(TransactionNotificationListener.KEY_ENABLED, false)) {
+                    edit.putLong(TransactionNotificationListener.KEY_ENABLED_SINCE, System.currentTimeMillis())
+                }
+                edit.apply()
+                ScannerWatchdog.sync(context)
                 result.success(null)
             }
 
@@ -119,6 +127,25 @@ object NotificationBridge {
                 result.success(null)
             }
 
+            "ensureRunning" -> {
+                ScannerWatchdog.sync(context)
+                result.success(null)
+            }
+
+            "scannerHealth" -> {
+                result.success(
+                    mapOf(
+                        "running" to TransactionNotificationListener.connected,
+                        "batteryLimited" to isBatteryLimited(context),
+                    )
+                )
+            }
+
+            "openBatterySettings" -> {
+                openBatterySettings(context)
+                result.success(null)
+            }
+
             "listInstalledApps" -> {
                 result.success(listInstalledApps(context))
             }
@@ -136,6 +163,7 @@ object NotificationBridge {
             "clearAll" -> {
                 val db = NotificationDbHelper.getInstance(context).writableDatabase
                 db.delete("captured_notifications", null, null)
+                TransactionNotificationListener.markSeen(context)
                 result.success(null)
             }
 
@@ -181,7 +209,34 @@ object NotificationBridge {
         return out
     }
 
-    private fun isNotificationListenerEnabled(context: Context): Boolean {
+    /** Whether Android may stop the app to save battery. */
+    private fun isBatteryLimited(context: Context): Boolean {
+        val power = context.getSystemService(PowerManager::class.java) ?: return false
+        return !power.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    private fun openBatterySettings(context: Context) {
+        val app = Uri.fromParts("package", context.packageName, null)
+        // The app's own battery page has no public action, so fall back to its
+        // details page, which links to it.
+        for (action in listOf(
+            "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL",
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        )) {
+            try {
+                context.startActivity(
+                    Intent(action, app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Not on this phone.
+            } catch (_: SecurityException) {
+                // Not open to other apps on this phone.
+            }
+        }
+    }
+
+    internal fun isNotificationListenerEnabled(context: Context): Boolean {
         val cn = ComponentName(context, TransactionNotificationListener::class.java)
         val flat = Settings.Secure.getString(
             context.contentResolver, "enabled_notification_listeners"
