@@ -24,10 +24,82 @@ class TransactionNotificationListener : NotificationListenerService() {
         const val KEY_ENABLED = "scanner_enabled"
         const val KEY_SENDERS = "scanner_senders"
         const val KEY_REQUIRE_SENDERS = "scanner_require_senders"
+        const val KEY_ENABLED_SINCE = "scanner_enabled_since"
+
+        /** Last time the scanner was known to be running; see [ScannerWatchdog]. */
+        const val KEY_LAST_SEEN = "scanner_last_seen"
+        private const val LAST_SEEN_STEP_MS = 5 * 1000L
+
+        /** Whether Android is delivering notifications to us right now. */
+        @Volatile
+        var connected = false
+            private set
+
+        fun isCapturing(context: Context): Boolean =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ENABLED, false)
+
+        /** Notifications up to now are handled, so a restart must not add them. */
+        fun markSeen(context: Context, now: Long = System.currentTimeMillis()) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putLong(KEY_LAST_SEEN, now).apply()
+        }
+    }
+
+    private var lastSeenSaved = 0L
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+        if (!isCapturing(this)) return
+        // A force stop also clears the checks.
+        ScannerWatchdog.schedule(this)
+        try {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // Android does not replay onNotificationPosted for alerts that
+            // arrived while we were stopped.
+            val from = ScannerWatchdog.recoveryStart(
+                lastSeen = prefs.getLong(KEY_LAST_SEEN, 0),
+                enabledSince = prefs.getLong(KEY_ENABLED_SINCE, 0),
+                now = System.currentTimeMillis(),
+            )
+            if (from != null) {
+                activeNotifications.orEmpty()
+                    .filter { it.postTime >= from }
+                    .sortedBy { it.postTime }
+                    .forEach(::capture)
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to recover missed notifications", error)
+        }
+        noteSeen()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        connected = false
+    }
+
+    override fun onDestroy() {
+        connected = false
+        super.onDestroy()
+    }
+
+    /** Every app's notifications arrive here, so save the time only now and then. */
+    private fun noteSeen() {
+        val now = System.currentTimeMillis()
+        if (now - lastSeenSaved in 0 until LAST_SEEN_STEP_MS || !isCapturing(this)) return
+        lastSeenSaved = now
+        markSeen(this, now)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        capture(sbn)
+        noteSeen()
+    }
+
+    private fun capture(sbn: StatusBarNotification) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_ENABLED, false)) return
 
@@ -49,9 +121,15 @@ class TransactionNotificationListener : NotificationListenerService() {
         // Quick heuristic: skip if no digits at all (no amount to extract).
         if (!body.any { it.isDigit() }) return
 
-        Log.d(TAG, "Captured notification from $pkg: ${body.take(80)}...")
-
         val db = NotificationDbHelper.getInstance(this).writableDatabase
+        // The catch-up after a restart can overlap with what is already saved.
+        val alreadyCaptured = db.rawQuery(
+            "SELECT 1 FROM captured_notifications WHERE posted_at = ? AND sender_package = ? AND body = ? LIMIT 1",
+            arrayOf(sbn.postTime.toString(), pkg, body),
+        ).use { it.moveToFirst() }
+        if (alreadyCaptured) return
+
+        Log.d(TAG, "Captured notification from $pkg")
         val values = ContentValues().apply {
             put("sender_package", pkg)
             put("sender_title", title)

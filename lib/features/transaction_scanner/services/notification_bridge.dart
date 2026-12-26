@@ -37,6 +37,16 @@ class CapturedNotification {
   }
 }
 
+/// Whether Android keeps the scanner running.
+class ScannerHealth {
+  const ScannerHealth({required this.running, required this.batteryLimited});
+
+  final bool running;
+
+  /// Android may stop the app to save battery.
+  final bool batteryLimited;
+}
+
 /// Flutter bridge to the Android [TransactionNotificationListener] service.
 ///
 /// On non-Android platforms, all methods are no-ops that return safe defaults.
@@ -57,6 +67,38 @@ class NotificationBridge {
     } on PlatformException {
       return false;
     }
+  }
+
+  /// Whether the scanner is really running. Granted access is not enough:
+  /// Android can stop it and wait before starting it again.
+  static Future<ScannerHealth?> scannerHealth() async {
+    if (!_isAndroid) return null;
+    try {
+      final map = await _method.invokeMapMethod<String, bool>('scannerHealth');
+      if (map == null) return null;
+      return ScannerHealth(
+        running: map['running'] ?? false,
+        batteryLimited: map['batteryLimited'] ?? false,
+      );
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Reconnects the scanner if Android stopped it, and keeps checking on it.
+  static Future<void> ensureRunning() async {
+    if (!_isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('ensureRunning');
+    } on PlatformException {
+      // The background check tries again.
+    }
+  }
+
+  /// Opens Android's battery settings for the app.
+  static Future<void> openBatterySettings() async {
+    if (!_isAndroid) return;
+    await _method.invokeMethod<void>('openBatterySettings');
   }
 
   /// Open the Android notification listener settings page.

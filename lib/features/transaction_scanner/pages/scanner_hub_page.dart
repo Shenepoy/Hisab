@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/layout/constrained_content.dart';
 import '../providers/scanner_providers.dart';
+import '../widgets/scanner_health_view.dart';
 import 'draft_transactions_page.dart';
 import 'scanner_history_page.dart';
 import 'scanner_patterns_page.dart';
@@ -48,29 +49,32 @@ class ScannerHubPage extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
             ] else ...[
-              _StatusCard(
-                icon: Icons.check_circle,
-                iconColor: Colors.green,
-                title: 'scanner_active_title'.tr(),
-                subtitle: pendingCount > 0
-                    ? 'scanner_pending_count'.tr(
-                        args: [pendingCount.toString()],
-                      )
-                    : summary != null
-                    ? 'scanner_summary_24h'.tr(
-                        namedArgs: {
-                          'added': '${summary.added}',
-                          'ignored': '${summary.ignored}',
-                        },
-                      )
-                    : 'scanner_no_pending'.tr(),
-                action: pendingCount > 0
-                    ? FilledButton.icon(
-                        onPressed: () => _openReview(context),
-                        icon: const Icon(Icons.checklist),
-                        label: Text('scanner_review'.tr()),
-                      )
-                    : null,
+              ScannerHealthView(
+                onReviewAccess: () => _openSetup(context),
+                active: _StatusCard(
+                  icon: Icons.check_circle,
+                  iconColor: Colors.green,
+                  title: 'scanner_active_title'.tr(),
+                  subtitle: pendingCount > 0
+                      ? 'scanner_pending_count'.tr(
+                          args: [pendingCount.toString()],
+                        )
+                      : summary != null
+                      ? 'scanner_summary_24h'.tr(
+                          namedArgs: {
+                            'added': '${summary.added}',
+                            'ignored': '${summary.ignored}',
+                          },
+                        )
+                      : 'scanner_no_pending'.tr(),
+                  action: pendingCount > 0
+                      ? FilledButton.icon(
+                          onPressed: () => _openReview(context),
+                          icon: const Icon(Icons.checklist),
+                          label: Text('scanner_review'.tr()),
+                        )
+                      : null,
+                ),
               ),
               const SizedBox(height: 16),
               if (enabledSenders == 0) ...[
@@ -141,11 +145,8 @@ class ScannerHubPage extends ConsumerWidget {
     );
   }
 
-  void _openSetup(BuildContext context) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<bool>(builder: (_) => const ScannerSetupPage()));
-  }
+  Future<void> _openSetup(BuildContext context) => Navigator.of(context)
+      .push(MaterialPageRoute<bool>(builder: (_) => const ScannerSetupPage()));
 
   void _openReview(BuildContext context) {
     Navigator.of(context).push(

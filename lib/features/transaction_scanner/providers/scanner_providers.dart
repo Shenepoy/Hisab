@@ -156,6 +156,7 @@ class ScannerController {
     _seedAndListen();
 
     _ref.listen<bool>(scannerEnabledProvider, (prev, next) {
+      unawaited(NotificationBridge.setEnabled(next));
       if (next && !_listening) _startListening();
     });
   }
@@ -169,6 +170,7 @@ class ScannerController {
     }
 
     final enabled = _ref.read(scannerEnabledProvider);
+    await NotificationBridge.setEnabled(enabled);
     if (!enabled) return;
 
     _startListening();
