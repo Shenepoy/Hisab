@@ -123,18 +123,15 @@ class TransactionNotificationListener : NotificationListenerService() {
 
         val db = NotificationDbHelper.getInstance(this).writableDatabase
         // The catch-up after a restart can overlap with what is already saved.
-        val alreadyCaptured = db.rawQuery(
-            "SELECT 1 FROM captured_notifications WHERE posted_at = ? AND sender_package = ? AND body = ? LIMIT 1",
-            arrayOf(sbn.postTime.toString(), pkg, body),
-        ).use { it.moveToFirst() }
-        if (alreadyCaptured) return
+        val messageTime = CapturedMessage.timeOf(sbn)
+        if (CapturedMessage.isSaved(this, db, pkg, body, messageTime)) return
 
         Log.d(TAG, "Captured notification from $pkg")
         val values = ContentValues().apply {
             put("sender_package", pkg)
             put("sender_title", title)
             put("body", body)
-            put("posted_at", sbn.postTime)
+            put("posted_at", messageTime)
             put("captured_at", System.currentTimeMillis())
             put("is_flushed", 0)
         }
