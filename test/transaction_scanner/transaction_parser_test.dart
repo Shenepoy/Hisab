@@ -5,6 +5,25 @@ import 'package:hisab/features/transaction_scanner/services/transaction_parser.d
 
 void main() {
   group('TransactionParser.parse', () {
+    test('a rule that only marks the amount still finds the shop and card', () {
+      final result = TransactionParser.parse(
+        'Purchase of 86.50 SAR at Starbucks on 27/12/2026. Card ending 1234',
+        customPatterns: [
+          ScannerPattern(
+            id: 'amount-only',
+            name: 'Amount',
+            senderMatch: '*',
+            amountRegex: r'of ([\d.]+)',
+            createdAt: DateTime(2026),
+          ),
+        ],
+      );
+      expect(result.matchedPatternId, 'amount-only');
+      expect(result.amountCents, 8650);
+      expect(result.merchantName, 'Starbucks');
+      expect(result.cardLastFour, '1234');
+    });
+
     test('skips OTP / verification messages', () {
       final result = TransactionParser.parse(
         'Your OTP is 123456. Do not share this security code.',

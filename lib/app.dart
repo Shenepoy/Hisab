@@ -20,6 +20,7 @@ import 'core/startup/mobile_startup_splash.dart';
 import 'core/theme/app_scroll_behavior.dart';
 import 'core/theme/theme_providers.dart';
 import 'core/widgets/back_button_keyboard_dismiss.dart';
+import 'features/transaction_scanner/providers/scanner_providers.dart';
 
 class App extends ConsumerStatefulWidget {
   const App({super.key});
@@ -44,6 +45,17 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       name: 'hisab_debug_menu',
     );
     _scheduleStartupKeyboardDismiss();
+    // Nothing else starts the scanner, so captures would wait unseen.
+    if (scannerAvailable) {
+      ref.listenManual(scannerControllerProvider, (_, _) {});
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && scannerAvailable) {
+      unawaited(ref.read(scannerControllerProvider).flushNow());
+    }
   }
 
   @override
