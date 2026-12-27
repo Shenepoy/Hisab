@@ -173,7 +173,27 @@ class ScannerController {
     await NotificationBridge.setEnabled(enabled);
     if (!enabled) return;
 
+    await _logStatus();
     _startListening();
+  }
+
+  /// Records why the scanner may be quiet. Counts only, never message text.
+  Future<void> _logStatus() async {
+    try {
+      final health = await NotificationBridge.scannerHealth();
+      if (health == null) return;
+      final access = await NotificationBridge.isListenerEnabled();
+      final apps = await _ref
+          .read(scannerRepositoryProvider)
+          .getEnabledSenderRules();
+      Log.info(
+        'Scanner status access=$access apps=${apps.length} '
+        'battery_limited=${health.batteryLimited}',
+      );
+    } catch (error) {
+      // Must never keep the scanner from starting.
+      Log.warning('Could not read the scanner status', error: error);
+    }
   }
 
   void _startListening() {
@@ -245,6 +265,7 @@ class ScannerController {
     try {
       final notifications = await NotificationBridge.getPendingNotifications();
       if (notifications.isEmpty) return;
+      Log.info('Scanner received ${notifications.length} notification(s)');
 
       final repo = _ref.read(scannerRepositoryProvider);
       final patterns = await repo.getEnabledPatterns();

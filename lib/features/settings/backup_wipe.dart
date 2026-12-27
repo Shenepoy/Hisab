@@ -28,18 +28,24 @@ Future<void> wipeLocalDataRows(
   if (!preserveScanner) {
     await tx.execute('DELETE FROM local_backup_restore_aliases');
     await tx.execute('DELETE FROM draft_transactions');
-    await tx.execute('DELETE FROM scanner_sender_rules');
     await tx.execute('DELETE FROM scanner_patterns');
     await tx.execute('DELETE FROM scanner_category_rules');
     await tx.execute('DELETE FROM scanner_notification_log');
+    await _resetScannerApps(tx);
   }
   await tx.execute('DELETE FROM household_balance_reassignments');
 }
 
+/// Which apps the scanner watches is a device choice, like the scanner's own
+/// on/off setting, which a wipe keeps too. Without the apps the scanner would
+/// stay on and ignore everything. Anything tied to the removed data goes.
+Future<void> _resetScannerApps(SqliteWriteContext tx) => tx.execute(
+  'UPDATE scanner_sender_rules '
+  'SET target_group_id = NULL, sender_number = NULL, match_count = 0',
+);
+
 Future<void> clearLocalScannerCapture() async {
   await NotificationBridge.clearAll();
-  await NotificationBridge.setSenders([]);
-  await NotificationBridge.setRequireSenders(true);
 }
 
 /// Replace imports assign new IDs. Keep local scanner history and reconnect
