@@ -145,6 +145,8 @@ class ScannerController {
   bool _seeded = false;
   bool _listening = false;
   bool _retentionRan = false;
+  Future<void>? _flushing;
+  bool _flushAgain = false;
 
   ScannerController(this._ref) {
     _init();
@@ -261,7 +263,33 @@ class ScannerController {
     }
   }
 
-  Future<void> _flushPending() async {
+  /// Adds what was captured while the app was closed or in the background.
+  Future<void> flushNow() {
+    if (!scannerAvailable || !_ref.read(scannerEnabledProvider)) {
+      return Future.value();
+    }
+    unawaited(NotificationBridge.ensureRunning());
+    return _flushPending();
+  }
+
+  /// One run at a time, or the same capture could be added twice. A request
+  /// during a run starts exactly one more.
+  Future<void> _flushPending() {
+    final running = _flushing;
+    if (running != null) {
+      _flushAgain = true;
+      return running;
+    }
+    return _flushing = () async {
+      do {
+        _flushAgain = false;
+        await _processPending();
+      } while (_flushAgain);
+      _flushing = null;
+    }();
+  }
+
+  Future<void> _processPending() async {
     try {
       final notifications = await NotificationBridge.getPendingNotifications();
       if (notifications.isEmpty) return;
