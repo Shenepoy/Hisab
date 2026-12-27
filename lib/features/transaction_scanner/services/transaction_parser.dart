@@ -201,11 +201,20 @@ class TransactionParser {
         cardMatch = RegExp(pattern.cardRegex!).firstMatch(body);
         card = cardMatch?.group(1);
       }
+      if (card == null) {
+        cardMatch = _firstCardMatch(body);
+        card = cardMatch?.group(1);
+      }
 
       String? merchant;
       Match? merchantMatch;
       if (pattern.merchantRegex != null) {
         merchantMatch = RegExp(pattern.merchantRegex!).firstMatch(body);
+        merchant = merchantMatch?.group(1)?.trim();
+      }
+      if (merchant == null) {
+        // Most rules only mark the amount; the shop is still in the message.
+        merchantMatch = _firstMerchantMatch(body);
         merchant = merchantMatch?.group(1)?.trim();
       }
 
