@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter_logging_service/flutter_logging_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/notification_bridge.dart';
@@ -62,6 +63,9 @@ class _ScannerHealthViewState extends State<ScannerHealthView>
         health = await NotificationBridge.scannerHealth() ?? health;
         if (health!.running) break;
       }
+    }
+    if (health != null) {
+      Log.info('Scanner check access=$access running=${health.running}');
     }
     if (!mounted) return;
     setState(() {

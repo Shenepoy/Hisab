@@ -21,14 +21,9 @@ class ScannerHubPage extends ConsumerWidget {
     final pendingCount =
         ref.watch(pendingDraftCountProvider).asData?.value ?? 0;
     final summary = ref.watch(scannerLogSummaryProvider).asData?.value;
-    final enabledSenders =
-        ref
-            .watch(senderRulesProvider)
-            .asData
-            ?.value
-            .where((r) => r.enabled)
-            .length ??
-        0;
+    final senderRules = ref.watch(senderRulesProvider).asData?.value;
+    final watchesNothing =
+        senderRules != null && !senderRules.any((r) => r.enabled);
 
     return Scaffold(
       appBar: AppBar(title: Text('scanner_hub_title'.tr())),
@@ -51,50 +46,48 @@ class ScannerHubPage extends ConsumerWidget {
             ] else ...[
               ScannerHealthView(
                 onReviewAccess: () => _openSetup(context),
-                active: _StatusCard(
-                  icon: Icons.check_circle,
-                  iconColor: Colors.green,
-                  title: 'scanner_active_title'.tr(),
-                  subtitle: pendingCount > 0
-                      ? 'scanner_pending_count'.tr(
-                          args: [pendingCount.toString()],
-                        )
-                      : summary != null
-                      ? 'scanner_summary_24h'.tr(
-                          namedArgs: {
-                            'added': '${summary.added}',
-                            'ignored': '${summary.ignored}',
-                          },
-                        )
-                      : 'scanner_no_pending'.tr(),
-                  action: pendingCount > 0
-                      ? FilledButton.icon(
-                          onPressed: () => _openReview(context),
-                          icon: const Icon(Icons.checklist),
-                          label: Text('scanner_review'.tr()),
-                        )
-                      : null,
-                ),
+                active: watchesNothing
+                    ? _StatusCard(
+                        icon: Icons.app_shortcut,
+                        iconColor: Colors.orange,
+                        title: 'scanner_no_enabled_senders'.tr(),
+                        subtitle: 'scanner_no_enabled_senders_subtitle'.tr(),
+                        action: FilledButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SenderRulesPage(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add),
+                          label: Text('scanner_add_sender'.tr()),
+                        ),
+                      )
+                    : _StatusCard(
+                        icon: Icons.check_circle,
+                        iconColor: Colors.green,
+                        title: 'scanner_active_title'.tr(),
+                        subtitle: pendingCount > 0
+                            ? 'scanner_pending_count'.tr(
+                                args: [pendingCount.toString()],
+                              )
+                            : summary != null
+                            ? 'scanner_summary_24h'.tr(
+                                namedArgs: {
+                                  'added': '${summary.added}',
+                                  'ignored': '${summary.ignored}',
+                                },
+                              )
+                            : 'scanner_no_pending'.tr(),
+                        action: pendingCount > 0
+                            ? FilledButton.icon(
+                                onPressed: () => _openReview(context),
+                                icon: const Icon(Icons.checklist),
+                                label: Text('scanner_review'.tr()),
+                              )
+                            : null,
+                      ),
               ),
               const SizedBox(height: 16),
-              if (enabledSenders == 0) ...[
-                _StatusCard(
-                  icon: Icons.app_shortcut,
-                  iconColor: Colors.orange,
-                  title: 'scanner_no_enabled_senders'.tr(),
-                  subtitle: 'scanner_no_enabled_senders_subtitle'.tr(),
-                  action: FilledButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SenderRulesPage(),
-                      ),
-                    ),
-                    icon: const Icon(Icons.add),
-                    label: Text('scanner_add_sender'.tr()),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
             ],
             _NavTile(
               icon: Icons.checklist,
